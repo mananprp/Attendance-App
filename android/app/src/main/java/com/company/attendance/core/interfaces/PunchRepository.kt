@@ -53,7 +53,9 @@ interface PunchRepository {
         locationType: String = "OFFICE",
         refUserId: String? = null,
         refPhotoHash: String? = null,
-        refPhotoVersion: Int? = null
+        refPhotoVersion: Int? = null,
+        frameScores: String? = null,
+        matchScoreRaw: Float? = null
     ): Result<Punch>
 
     /**

@@ -57,6 +57,7 @@ class PunchCaptureViewModelTest {
     private val remoteConfigRepository: RemoteConfigRepository = mockk(relaxed = true)
     private val punchRepository: PunchRepository = mockk(relaxed = true)
     private val faceReferenceManager: com.company.attendance.face.reference.FaceReferenceManager = mockk(relaxed = true)
+    private val punchAttemptGuard: com.company.attendance.face.guard.PunchAttemptGuard = mockk(relaxed = true)
 
     private val testConfig = AppConfig(
         officeLat = 12.9716,
@@ -101,11 +102,17 @@ class PunchCaptureViewModelTest {
         every { context.filesDir } returns filesDir
         every { tokenStorage.getUserId() } returns "EMP1001"
         coEvery { faceReferenceManager.validateLocalReference(any()) } returns true
+        coEvery { faceReferenceManager.verifyEmbeddingMatchesPhoto(any()) } returns com.company.attendance.face.reference.EmbeddingVerificationResult.Verified
+        every { punchAttemptGuard.checkCooldown(any()) } returns com.company.attendance.face.guard.CooldownStatus(isBlocked = false)
+        every { punchAttemptGuard.recordFailure(any(), any(), any()) } returns com.company.attendance.face.guard.CooldownStatus(isBlocked = false)
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns testUser
         coEvery { remoteConfigRepository.getConfig() } returns testConfig
         coEvery { faceVerifier.areModelsReady() } returns true
         val mockSession = mockk<com.company.attendance.face.verifier.StreamingPunchSession>(relaxed = true)
         every { faceVerifier.startStreamingSession(any()) } returns mockSession
+        coEvery { mockSession.finish(any(), any(), any()) } coAnswers {
+            faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg(), thirdArg())
+        }
         coEvery { mockSession.finish(any(), any()) } coAnswers {
             faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg())
         }
@@ -121,7 +128,7 @@ class PunchCaptureViewModelTest {
         context, tokenStorage, userLocalDao, faceVerifier,
         apiService, okHttpClient,
         trustedTimeProvider, remoteConfigRepository, punchRepository,
-        faceReferenceManager
+        faceReferenceManager, punchAttemptGuard
     )
 
     @Test
@@ -176,7 +183,7 @@ class PunchCaptureViewModelTest {
         assertEquals("Account Mismatch", state.failureTitle)
         assertTrue(state.failureReason?.contains("Employee ID mismatch") == true)
         coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -220,7 +227,9 @@ class PunchCaptureViewModelTest {
                 locationType = any(),
                 refUserId = any(),
                 refPhotoHash = any(),
-                refPhotoVersion = any()
+                refPhotoVersion = any(),
+                frameScores = any(),
+                matchScoreRaw = any()
             )
         } returns Result.success(dummyPunch)
 
@@ -261,7 +270,9 @@ class PunchCaptureViewModelTest {
                 locationType = any(),
                 refUserId = any(),
                 refPhotoHash = any(),
-                refPhotoVersion = any()
+                refPhotoVersion = any(),
+                frameScores = any(),
+                matchScoreRaw = any()
             )
         }
     }
@@ -292,7 +303,7 @@ class PunchCaptureViewModelTest {
         assertEquals(0.41f, state.matchScore ?: 0f, 0.01f)
 
         coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -317,7 +328,7 @@ class PunchCaptureViewModelTest {
         assertEquals("No Face Detected", state.failureTitle)
 
         coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -343,7 +354,7 @@ class PunchCaptureViewModelTest {
         assertTrue(state.failureMessage?.contains("2 faces") == true)
 
         coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -369,7 +380,7 @@ class PunchCaptureViewModelTest {
         assertTrue(state.failureReason?.contains("No natural eye blinks") == true)
 
         coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -432,5 +443,65 @@ class PunchCaptureViewModelTest {
         // Since EMP2002 has no embedding, it must NOT use EMP1001's cached embedding, and fail with Profile Photo Missing
         assertEquals(CaptureStep.FAILURE, viewModel.uiState.value.step)
         assertEquals("Profile Photo Missing", viewModel.uiState.value.failureTitle)
+    }
+
+    @Test
+    fun `insufficient frames transitions to Hold Still failure and does not record failure in guard`() = runTest {
+        coEvery {
+            faceVerifier.verifyPunchFrames(any(), any(), any())
+        } returns FaceVerificationResult.InsufficientFrames(
+            score = 0.65f,
+            threshold = 0.55f,
+            frameScores = listOf(0.65f)
+        )
+
+        val viewModel = createViewModel()
+        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 10f)
+        advanceUntilIdle()
+
+        viewModel.startCapture()
+        viewModel.onFrameSampled(dummyBitmap)
+        viewModel.processCapturedFrames()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(CaptureStep.FAILURE, state.step)
+        assertEquals("Hold Still", state.failureTitle)
+        assertTrue(state.failureMessage?.contains("Hold still and try again") == true)
+
+        // Guard must NOT record failure for insufficient frames
+        io.mockk.verify(exactly = 0) { punchAttemptGuard.recordFailure(any(), any(), any()) }
+        coVerify(exactly = 0) {
+            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `prepareCaptureSession allows capture on Unverifiable embedding result`() = runTest {
+        coEvery {
+            faceReferenceManager.verifyEmbeddingMatchesPhoto("EMP1001")
+        } returns com.company.attendance.face.reference.EmbeddingVerificationResult.Unverifiable("ONNX model not loaded")
+
+        val viewModel = createViewModel()
+        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 10f)
+        advanceUntilIdle()
+
+        // Unverifiable does not block capture: enters READY step
+        assertEquals(CaptureStep.READY, viewModel.uiState.value.step)
+    }
+
+    @Test
+    fun `prepareCaptureSession blocks capture on Mismatch embedding result`() = runTest {
+        coEvery {
+            faceReferenceManager.verifyEmbeddingMatchesPhoto("EMP1001")
+        } returns com.company.attendance.face.reference.EmbeddingVerificationResult.Mismatch
+
+        val viewModel = createViewModel()
+        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 10f)
+        advanceUntilIdle()
+
+        // Mismatch blocks capture
+        assertEquals(CaptureStep.FAILURE, viewModel.uiState.value.step)
+        assertEquals("Face Profile Required", viewModel.uiState.value.failureTitle)
     }
 }

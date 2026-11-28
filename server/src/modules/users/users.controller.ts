@@ -10,6 +10,7 @@ import {
   HttpStatus,
   Req,
   Res,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import {
@@ -132,10 +133,19 @@ export class UsersController {
     description: 'Active photo details',
     type: PhotoDetailResponseDto,
   })
+  @ApiResponse({ status: 403, description: 'Forbidden: token user is not the owner' })
   @ApiResponse({ status: 404, description: 'No photo found' })
   async getActivePhoto(
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
   ): Promise<PhotoDetailResponseDto> {
+    const queryUid = req.query?.uid as string | undefined;
+    if (queryUid && queryUid.toLowerCase() !== user.userId.toLowerCase()) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Token user is not the owner of the requested photo.',
+      });
+    }
     return this.usersService.getActivePhoto(user.userId);
   }
 
@@ -143,12 +153,21 @@ export class UsersController {
   @ApiOperation({ summary: 'Get active profile photo file bytes' })
   @ApiResponse({ status: 200, description: 'Active photo file image bytes' })
   @ApiResponse({ status: 304, description: 'Photo not modified (ETag matches)' })
+  @ApiResponse({ status: 403, description: 'Forbidden: token user is not the owner' })
   @ApiResponse({ status: 404, description: 'No active photo found' })
   async getActivePhotoFile(
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    const queryUid = req.query?.uid as string | undefined;
+    if (queryUid && queryUid.toLowerCase() !== user.userId.toLowerCase()) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Token user is not the owner of the requested photo.',
+      });
+    }
+
     const photo = await this.usersService.getActivePhotoFile(user.userId);
     const etag = `"${photo.hash}"`;
     const clientEtag = req.headers['if-none-match'];

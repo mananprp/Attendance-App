@@ -13,14 +13,15 @@ sealed interface FaceVerificationResult {
         val score: Float,
         val threshold: Float,
         val alignedFaceBitmap: Bitmap,
-        val embedding: FloatArray
+        val embedding: FloatArray,
+        val frameScores: List<Float> = emptyList()
     ) : FaceVerificationResult {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Match) return false
-            return score == other.score && threshold == other.threshold && embedding.contentEquals(other.embedding)
+            return score == other.score && threshold == other.threshold && embedding.contentEquals(other.embedding) && frameScores == other.frameScores
         }
-        override fun hashCode(): Int = 31 * score.hashCode() + embedding.contentHashCode()
+        override fun hashCode(): Int = 31 * (31 * score.hashCode() + embedding.contentHashCode()) + frameScores.hashCode()
     }
 
     /**
@@ -29,7 +30,17 @@ sealed interface FaceVerificationResult {
     data class Mismatch(
         val score: Float,
         val threshold: Float,
-        val bestFrameBitmap: Bitmap?
+        val bestFrameBitmap: Bitmap?,
+        val frameScores: List<Float> = emptyList()
+    ) : FaceVerificationResult
+
+    /**
+     * Fewer than 2 clear facial candidate frames were available for multi-frame verification.
+     */
+    data class InsufficientFrames(
+        val score: Float = 0f,
+        val threshold: Float = 0.46f,
+        val frameScores: List<Float> = emptyList()
     ) : FaceVerificationResult
 
     /**
@@ -90,7 +101,8 @@ interface FaceVerifier {
     suspend fun verifyPunchFrames(
         frames: List<Bitmap>,
         referenceEmbedding: FloatArray,
-        threshold: Float
+        threshold: Float,
+        minFramesPassing: Int = 2
     ): FaceVerificationResult
 
     /**

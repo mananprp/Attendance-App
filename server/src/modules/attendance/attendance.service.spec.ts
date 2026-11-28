@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException } from '@nestjs/common';
-import { AttendanceService } from './attendance.service';
+import { AttendanceService, isOldAppVersion } from './attendance.service';
 import {
   AttendancePunchEntity,
   PunchType,
@@ -12,6 +12,9 @@ import {
   AttendanceDayStatus,
 } from '../../database/entities/attendance-day.entity';
 import { SyncBatchEntity } from '../../database/entities/sync-batch.entity';
+import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
+import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
+import { UserEntity } from '../../database/entities/user.entity';
 import { PunchSyncStatus } from './dto/sync-batch-response.dto';
 
 describe('AttendanceService', () => {
@@ -19,6 +22,9 @@ describe('AttendanceService', () => {
   let punchRepo: any;
   let dayRepo: any;
   let syncBatchRepo: any;
+  let photoRepo: any;
+  let officeConfigRepo: any;
+  let userRepo: any;
 
   beforeEach(async () => {
     punchRepo = {
@@ -37,6 +43,20 @@ describe('AttendanceService', () => {
       create: jest.fn((dto) => dto),
       save: jest.fn((entity) => Promise.resolve(entity)),
     };
+    photoRepo = {
+      createQueryBuilder: jest.fn(() => ({
+        where: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({ hash: 'active_photo_hash_123', version: 1 }),
+      })),
+      findOne: jest.fn(),
+    };
+    officeConfigRepo = {
+      findOne: jest.fn().mockResolvedValue({ matchThreshold: 0.46 }),
+    };
+    userRepo = {
+      findOne: jest.fn().mockResolvedValue({ siteCode: 'DEFAULT_OFFICE' }),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -52,6 +72,18 @@ describe('AttendanceService', () => {
         {
           provide: getRepositoryToken(SyncBatchEntity),
           useValue: syncBatchRepo,
+        },
+        {
+          provide: getRepositoryToken(UserPhotoEntity),
+          useValue: photoRepo,
+        },
+        {
+          provide: getRepositoryToken(OfficeConfigEntity),
+          useValue: officeConfigRepo,
+        },
+        {
+          provide: getRepositoryToken(UserEntity),
+          useValue: userRepo,
         },
       ],
     }).compile();
@@ -165,6 +197,103 @@ describe('AttendanceService', () => {
           status: AttendanceDayStatus.MISSED_PUNCH,
         }),
       );
+    });
+
+    it('should compute review flags and persist audit fields on punch sync', async () => {
+      punchRepo.findOne.mockResolvedValue(null);
+      punchRepo.find.mockResolvedValue([]);
+      dayRepo.findOne.mockResolvedValue(null);
+
+      const flaggedPunch = {
+        ...punchIn,
+        match_score: 0.48, // Threshold is 0.46, 0.48 < 0.46 + 0.05 -> FLAG_MARGINAL
+        ref_photo_hash: 'different_hash_999', // Server has active_photo_hash_123 -> FLAG_REF_MISMATCH
+        app_version: '1.0.0', // < 1.0.1 -> FLAG_OLD_APP
+        frame_scores: '0.48,0.47,0.45',
+        ref_user_id: 'EMP1001',
+        ref_photo_version: 1,
+      };
+
+      const batchJson = JSON.stringify([flaggedPunch]);
+      const result = await service.syncPunches('EMP1001', batchJson, []);
+
+      expect(result.processed_count).toBe(1);
+      expect(result.results[0].status).toBe(PunchSyncStatus.ACCEPTED);
+      expect(punchRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matchScore: 0.48,
+          frameScores: '0.48,0.47,0.45',
+          appVersion: '1.0.0',
+          refUserId: 'EMP1001',
+          refPhotoHash: 'different_hash_999',
+          refPhotoVersion: 1,
+          reviewFlags: expect.stringContaining('FLAG_MARGINAL'),
+        }),
+      );
+      expect(punchRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reviewFlags: expect.stringContaining('FLAG_REF_MISMATCH'),
+        }),
+      );
+      expect(punchRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reviewFlags: expect.stringContaining('FLAG_OLD_APP'),
+        }),
+      );
+    });
+
+    it('should flag marginal when rawBest < threshold + 0.05 and not flag when rawBest is higher', async () => {
+      punchRepo.findOne.mockResolvedValue(null);
+      punchRepo.find.mockResolvedValue([]);
+      dayRepo.findOne.mockResolvedValue(null);
+
+      // Office threshold is 0.46. threshold + 0.05 = 0.51.
+      // 1. [0.49, 0.47, 0.30] -> max is 0.49 < 0.51 -> FLAG_MARGINAL
+      const marginalPunch = {
+        ...punchIn,
+        match_score: 0.85, // Calibrated high score
+        frame_scores: '0.49,0.47,0.30',
+        app_version: '1.0.1',
+        ref_photo_hash: 'active_photo_hash_123',
+      };
+
+      const result1 = await service.syncPunches('EMP1001', JSON.stringify([marginalPunch]), []);
+      expect(result1.results[0].status).toBe(PunchSyncStatus.ACCEPTED);
+      expect(punchRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matchScoreRaw: 0.49,
+          reviewFlags: 'FLAG_MARGINAL',
+        }),
+      );
+
+      // 2. [0.70, 0.68, 0.60] -> max is 0.70 >= 0.51 -> NO FLAG_MARGINAL
+      const goodPunch = {
+        ...punchIn,
+        punch_uuid: '550e8400-e29b-41d4-a716-446655440099',
+        match_score: 0.95,
+        frame_scores: '0.70,0.68,0.60',
+        app_version: '1.0.1',
+        ref_photo_hash: 'active_photo_hash_123',
+      };
+
+      const result2 = await service.syncPunches('EMP1001', JSON.stringify([goodPunch]), []);
+      expect(result2.results[0].status).toBe(PunchSyncStatus.ACCEPTED);
+      expect(punchRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matchScoreRaw: 0.70,
+          reviewFlags: null,
+        }),
+      );
+    });
+
+    it('should correctly evaluate isOldAppVersion', () => {
+      expect(isOldAppVersion('1.0.0')).toBe(true);
+      expect(isOldAppVersion(null)).toBe(true);
+      expect(isOldAppVersion(undefined)).toBe(true);
+      expect(isOldAppVersion('')).toBe(true);
+      expect(isOldAppVersion('1.0.1')).toBe(false);
+      expect(isOldAppVersion('1.1.0')).toBe(false);
+      expect(isOldAppVersion('2.0.0')).toBe(false);
     });
 
     it('should throw BadRequestException on invalid batch JSON', async () => {

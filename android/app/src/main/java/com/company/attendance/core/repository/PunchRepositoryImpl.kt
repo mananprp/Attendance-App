@@ -61,7 +61,9 @@ class PunchRepositoryImpl @Inject constructor(
         locationType: String,
         refUserId: String?,
         refPhotoHash: String?,
-        refPhotoVersion: Int?
+        refPhotoVersion: Int?,
+        frameScores: String?,
+        matchScoreRaw: Float?
     ): Result<Punch> {
         return try {
             val zoneId = ZoneId.of(time.timezoneId)
@@ -118,7 +120,9 @@ class PunchRepositoryImpl @Inject constructor(
                 shiftType = shiftType,
                 refUserId = refUserId,
                 refPhotoHash = refPhotoHash,
-                refPhotoVersion = refPhotoVersion
+                refPhotoVersion = refPhotoVersion,
+                frameScores = frameScores,
+                matchScoreRaw = matchScoreRaw
             )
             punchDao.insertPunch(punchEntity)
 

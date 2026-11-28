@@ -56,7 +56,10 @@ data class AppConfig(
     val syncJitterMinutes: Int,
     val matchThreshold: Float,
     val lastFetchedAt: Long = System.currentTimeMillis(),
-    val assignedSites: List<OfficeSite> = emptyList()
+    val assignedSites: List<OfficeSite> = emptyList(),
+    val minFramesPassing: Int = 2,
+    val maxFailedAttempts: Int = 3,
+    val cooldownSeconds: Int = 60
 )
 
 enum class ShiftType {
@@ -85,7 +88,9 @@ data class Punch(
     val shiftType: ShiftType = ShiftType.GENERAL,
     val refUserId: String? = null,
     val refPhotoHash: String? = null,
-    val refPhotoVersion: Int? = null
+    val refPhotoVersion: Int? = null,
+    val frameScores: String? = null,
+    val matchScoreRaw: Float? = null
 )
 
 data class DaySummary(

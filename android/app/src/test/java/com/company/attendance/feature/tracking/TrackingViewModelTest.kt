@@ -101,13 +101,14 @@ class TrackingViewModelTest {
             stops = emptyList()
         )
         coEvery { trackingRepository.stopTracking() } returns summary
+        coEvery { trackingRepository.syncSession("s1") } returns Result.success(Unit)
 
         assertFalse(viewModel.isStopping.value)
         viewModel.stopTracking()
         advanceUntilIdle()
 
         coVerify { trackingRepository.stopTracking() }
-        assertEquals(summary, viewModel.completedTripSummary.value)
+        assertEquals(summary.copy(isSynced = true), viewModel.completedTripSummary.value)
         assertFalse(viewModel.isStopping.value)
     }
 
@@ -128,10 +129,11 @@ class TrackingViewModelTest {
             stops = emptyList()
         )
         coEvery { trackingRepository.stopTracking() } returns summary
+        coEvery { trackingRepository.syncSession("s1") } returns Result.success(Unit)
         viewModel.stopTracking()
         advanceUntilIdle()
 
-        assertEquals(summary, viewModel.completedTripSummary.value)
+        assertEquals(summary.copy(isSynced = true), viewModel.completedTripSummary.value)
 
         viewModel.clearCompletedTrip()
         assertNull(viewModel.completedTripSummary.value)

@@ -22,6 +22,9 @@ import {
   SyncBatchEntity,
   SyncBatchStatus,
 } from '../../database/entities/sync-batch.entity';
+import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
+import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
+import { UserEntity } from '../../database/entities/user.entity';
 import { SyncPunchItemDto } from './dto/sync-punch-item.dto';
 import {
   SyncBatchResponseDto,
@@ -32,6 +35,19 @@ import {
   MonthlyAttendanceResponseDto,
   DaySummaryDto,
 } from './dto/monthly-attendance-response.dto';
+
+export function isOldAppVersion(version?: string | null): boolean {
+  if (!version || typeof version !== 'string') return true;
+  const parts = version.trim().split('.').map((p) => parseInt(p, 10) || 0);
+  const minParts = [1, 0, 1];
+  for (let i = 0; i < minParts.length; i++) {
+    const v = parts[i] || 0;
+    const m = minParts[i];
+    if (v < m) return true;
+    if (v > m) return false;
+  }
+  return false;
+}
 
 @Injectable()
 export class AttendanceService {
@@ -44,6 +60,12 @@ export class AttendanceService {
     private readonly dayRepository: Repository<AttendanceDayEntity>,
     @InjectRepository(SyncBatchEntity)
     private readonly syncBatchRepository: Repository<SyncBatchEntity>,
+    @InjectRepository(UserPhotoEntity)
+    private readonly photoRepository: Repository<UserPhotoEntity>,
+    @InjectRepository(OfficeConfigEntity)
+    private readonly officeConfigRepository: Repository<OfficeConfigEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepository: Repository<UserEntity>,
   ) {}
 
   async syncPunches(
@@ -78,6 +100,19 @@ export class AttendanceService {
     const batchId = uuidv4();
     const results: PunchSyncResultDto[] = [];
     const affectedDates = new Set<string>();
+
+    // Fetch user context for review flags audit
+    const activePhoto = await this.photoRepository
+      .createQueryBuilder('photo')
+      .where('photo.userId = :userId AND photo.isActive = :isActive', { userId, isActive: true })
+      .orderBy('photo.version', 'DESC')
+      .getOne();
+
+    const user = await this.userRepository.findOne({ where: { userId } });
+    const officeConfig = user?.siteCode
+      ? await this.officeConfigRepository.findOne({ where: { officeId: user.siteCode } })
+      : await this.officeConfigRepository.findOne({ where: { officeId: 'DEFAULT_OFFICE' } });
+    const threshold = officeConfig?.matchThreshold ? Number(officeConfig.matchThreshold) : 0.46;
 
     // 1. Create and persist initial batch audit record first (to satisfy FK constraint)
     const batchEntity = this.syncBatchRepository.create({
@@ -147,6 +182,33 @@ export class AttendanceService {
         );
       }
 
+      // Determine rawBest: prefer item.match_score_raw, then max of parsed frame_scores
+      let rawBest: number | null = null;
+      if (typeof item.match_score_raw === 'number' && !isNaN(item.match_score_raw)) {
+        rawBest = item.match_score_raw;
+      } else if (item.frame_scores && typeof item.frame_scores === 'string') {
+        const parsedScores = item.frame_scores
+          .split(',')
+          .map((s) => parseFloat(s.trim()))
+          .filter((n) => !isNaN(n));
+        if (parsedScores.length > 0) {
+          rawBest = Math.max(...parsedScores);
+        }
+      }
+
+      // Compute review flags (flag only, never reject, so offline punches always sync)
+      const flags: string[] = [];
+      if (rawBest !== null && rawBest < threshold + 0.05) {
+        flags.push('FLAG_MARGINAL');
+      }
+      if (item.ref_photo_hash && activePhoto?.hash && item.ref_photo_hash !== activePhoto.hash) {
+        flags.push('FLAG_REF_MISMATCH');
+      }
+      if (isOldAppVersion(item.app_version)) {
+        flags.push('FLAG_OLD_APP');
+      }
+      const reviewFlags = flags.length > 0 ? flags.join(',') : null;
+
       const punchEntity = this.punchRepository.create({
         punchUuid: item.punch_uuid,
         userId: userId,
@@ -161,8 +223,15 @@ export class AttendanceService {
         longitude: item.longitude,
         distanceM: item.distance_m,
         matchScore: item.match_score,
+        matchScoreRaw: rawBest,
         imagePath,
         syncBatchId: batchId,
+        frameScores: item.frame_scores || null,
+        appVersion: item.app_version || null,
+        refUserId: item.ref_user_id || null,
+        refPhotoHash: item.ref_photo_hash || null,
+        refPhotoVersion: item.ref_photo_version != null ? Number(item.ref_photo_version) : null,
+        reviewFlags,
       });
 
       await this.punchRepository.save(punchEntity);

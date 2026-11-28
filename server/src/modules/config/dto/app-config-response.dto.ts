@@ -50,6 +50,30 @@ export class AppConfigResponseDto {
   match_threshold: number;
 
   @ApiProperty({
+    example: 2,
+    description: 'Minimum candidate frames passing match threshold',
+    required: false,
+    default: 2,
+  })
+  min_frames_passing?: number;
+
+  @ApiProperty({
+    example: 3,
+    description: 'Maximum consecutive failed match attempts before cooldown',
+    required: false,
+    default: 3,
+  })
+  max_failed_attempts?: number;
+
+  @ApiProperty({
+    example: 60,
+    description: 'Cooldown seconds after exceeding maximum failed attempts',
+    required: false,
+    default: 60,
+  })
+  cooldown_seconds?: number;
+
+  @ApiProperty({
     type: [OfficeSiteDto],
     description: 'All assigned office sites for this user',
     required: false,

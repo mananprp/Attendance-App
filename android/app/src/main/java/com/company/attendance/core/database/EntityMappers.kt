@@ -49,7 +49,10 @@ object EntityMappers {
             syncJitterMinutes = syncJitterMinutes,
             matchThreshold = matchThreshold,
             lastFetchedAt = lastFetchedAt,
-            assignedSites = sites
+            assignedSites = sites,
+            minFramesPassing = minFramesPassing,
+            maxFailedAttempts = maxFailedAttempts,
+            cooldownSeconds = cooldownSeconds
         )
     }
 
@@ -66,6 +69,9 @@ object EntityMappers {
             syncJitterMinutes = syncJitterMinutes,
             matchThreshold = matchThreshold,
             assignedSitesJson = sitesJson,
+            minFramesPassing = minFramesPassing,
+            maxFailedAttempts = maxFailedAttempts,
+            cooldownSeconds = cooldownSeconds,
             lastFetchedAt = lastFetchedAt
         )
     }
@@ -91,7 +97,9 @@ object EntityMappers {
             shiftType = try { ShiftType.valueOf(shiftType) } catch (_: Exception) { ShiftType.GENERAL },
             refUserId = refUserId,
             refPhotoHash = refPhotoHash,
-            refPhotoVersion = refPhotoVersion
+            refPhotoVersion = refPhotoVersion,
+            frameScores = frameScores,
+            matchScoreRaw = matchScoreRaw
         )
     }
 
@@ -116,7 +124,9 @@ object EntityMappers {
             shiftType = shiftType.name,
             refUserId = refUserId,
             refPhotoHash = refPhotoHash,
-            refPhotoVersion = refPhotoVersion
+            refPhotoVersion = refPhotoVersion,
+            frameScores = frameScores,
+            matchScoreRaw = matchScoreRaw
         )
     }
 

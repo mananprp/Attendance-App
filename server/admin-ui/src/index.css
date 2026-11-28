@@ -419,6 +419,38 @@ body {
   border: 1px solid #e2e8f0;
 }
 
+/* Audit Review Flag Badges */
+.badge-flag-marginal {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.badge-flag-mismatch {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.badge-flag-oldapp {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1px solid #ddd6fe;
+}
+
+.frame-score-chip {
+  display: inline-block;
+  padding: 2px 6px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #334155;
+  margin-right: 4px;
+}
+
 /* Links */
 .map-link {
   color: var(--primary);

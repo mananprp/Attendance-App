@@ -72,6 +72,9 @@ export class ConfigService {
         sync_windows: config.syncWindows,
         sync_jitter_minutes: config.syncJitterMinutes,
         match_threshold: Number(config.matchThreshold) || 0.38,
+        min_frames_passing: 2,
+        max_failed_attempts: 3,
+        cooldown_seconds: 60,
         assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,
       };
     }
@@ -85,6 +88,9 @@ export class ConfigService {
       sync_windows: ['16:00', '00:00'],
       sync_jitter_minutes: 30,
       match_threshold: 0.38,
+      min_frames_passing: 2,
+      max_failed_attempts: 3,
+      cooldown_seconds: 60,
       assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,
     };
   }

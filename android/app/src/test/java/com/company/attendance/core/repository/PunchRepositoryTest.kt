@@ -61,7 +61,8 @@ class PunchRepositoryTest {
             longitude = 77.2090,
             distanceMeters = 15f,
             matchScore = 0.85f,
-            capturedImagePath = "/data/user/0/com.company.attendance/punch_in.jpg"
+            capturedImagePath = "/data/user/0/com.company.attendance/punch_in.jpg",
+            matchScoreRaw = 0.65f
         )
 
         assertTrue(result.isSuccess)
@@ -70,10 +71,12 @@ class PunchRepositoryTest {
         assertEquals(testUserId, punch?.userId)
         assertEquals(PunchType.IN, punch?.type)
         assertEquals(SyncStatus.PENDING, punch?.syncStatus)
+        assertEquals(0.65f, punch?.matchScoreRaw)
 
         // Verify captured PunchEntity
         assertEquals("IN", punchSlot.captured.type)
         assertEquals(1727670000000L, punchSlot.captured.punchTimeUtc)
+        assertEquals(0.65f, punchSlot.captured.matchScoreRaw)
 
         // Verify captured DaySummaryEntity
         assertEquals(testUserId, summarySlot.captured.userId)

@@ -10,6 +10,7 @@ import {
   Req,
   Res,
   UseGuards,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import {
@@ -24,6 +25,7 @@ import {
   CurrentUser,
   AuthenticatedUser,
 } from '../../common/decorators/current-user.decorator';
+import { UserRole } from '../../database/entities/user.entity';
 import { AdminService } from './admin.service';
 import { AdminUserDto } from './dto/admin-user.dto';
 import { AdminSiteDto } from './dto/admin-site.dto';
@@ -37,6 +39,8 @@ import { UpdateUserPasswordDto } from './dto/update-user-password.dto';
 import { AdminPunchDto } from './dto/admin-punch.dto';
 import { AdminPunchFilterDto } from './dto/admin-punch-filter.dto';
 import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
+import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
+import { AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -216,6 +220,59 @@ export class AdminController {
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="attendance_punches_${timestamp}.csv"`,
+    );
+    res.send(csv);
+  }
+
+  @Get('punches/flagged')
+  @ApiOperation({ summary: 'List flagged punches for audit/review with optional date filtering (Admin only)' })
+  async getFlaggedPunches(
+    @Query('date') date?: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    if (user?.role !== UserRole.ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only administrators can access the audit trail.',
+      });
+    }
+    return this.adminService.getFlaggedPunches(date, user);
+  }
+
+  @Get('punches/audit')
+  @ApiOperation({ summary: 'List all punches with full face-match audit evidence (Admin only)' })
+  async getAuditPunches(
+    @Query() filter: AdminAuditFilterDto,
+    @CurrentUser() user?: AuthenticatedUser,
+  ): Promise<AdminAuditPunchesResponseDto> {
+    if (user?.role !== UserRole.ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only administrators can access the audit trail.',
+      });
+    }
+    return this.adminService.getAuditPunches(filter, user);
+  }
+
+  @Get('punches/audit/export')
+  @ApiOperation({ summary: 'Export audit punches with face-match evidence as CSV (Admin only)' })
+  async exportAuditPunchesCsv(
+    @Query() filter: AdminAuditFilterDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (user?.role !== UserRole.ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only administrators can access the audit trail.',
+      });
+    }
+    const csv = await this.adminService.exportAuditPunchesCsv(filter, user);
+    const timestamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="attendance_audit_${timestamp}.csv"`,
     );
     res.send(csv);
   }

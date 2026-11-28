@@ -148,7 +148,8 @@ class StreamingPunchSession(
      */
     suspend fun finish(
         referenceEmbedding: FloatArray,
-        threshold: Float
+        threshold: Float,
+        minFramesPassing: Int = 2
     ): FaceVerificationResult = withContext(Dispatchers.Default) {
         frameQueue.close()
         workerJob.join()
@@ -186,6 +187,7 @@ class StreamingPunchSession(
             var bestAlignedBitmap: Bitmap? = null
             var bestEmbedding: FloatArray? = null
             var bestFrameBitmap: Bitmap? = null
+            var bestScore = -1f
 
             sessionManager.withSession(ModelType.RECOGNITION) { env, session ->
                 StageTimer.time("ArcFace Embedding (up to 3 frames)") {
@@ -195,7 +197,8 @@ class StreamingPunchSession(
                         val sim = MathUtils.cosineSimilarity(referenceEmbedding, embedding)
                         sims.add(sim)
 
-                        if (bestAlignedBitmap == null || sim > (sims.maxOrNull() ?: 0f)) {
+                        if (bestAlignedBitmap == null || sim > bestScore) {
+                            bestScore = sim
                             bestAlignedBitmap = aligned
                             bestEmbedding = embedding
                             bestFrameBitmap = candidate.image
@@ -208,28 +211,35 @@ class StreamingPunchSession(
                 return@withContext FaceVerificationResult.NoFaceDetected
             }
 
-            // Use best (max) similarity score achieved among candidate frames
-            val rawBestScore = sims.maxOrNull() ?: 0f
-
-            // Calibrate raw cosine score and threshold into intuitive confidence percentages (e.g. 0.43 -> ~70%)
+            // Evaluate stricter multi-frame matching
+            val eval = MathUtils.evaluateFrameScores(sims, threshold, minFramesPassing)
+            val rawBestScore = eval.bestScore
             val calibratedScore = MathUtils.calibrateConfidence(rawBestScore)
             val calibratedThreshold = if (threshold <= 0.50f) MathUtils.calibrateConfidence(threshold) else threshold
+            val isMatch = eval.isMatch
 
-            val isMatch = rawBestScore >= threshold
-            StageTimer.log("Face verified in post-capture: RawScore = $rawBestScore, Calibrated = $calibratedScore, Req = $calibratedThreshold, Match = $isMatch")
+            StageTimer.log("Face verified in post-capture: RawScore = $rawBestScore, Calibrated = $calibratedScore, Req = $calibratedThreshold, Passing = ${eval.passingCount}/${eval.requiredPassing}, InsufficientFrames = ${eval.isInsufficientFrames}, Match = $isMatch")
 
-            if (isMatch) {
+            if (eval.isInsufficientFrames) {
+                FaceVerificationResult.InsufficientFrames(
+                    score = calibratedScore,
+                    threshold = calibratedThreshold,
+                    frameScores = sims.toList()
+                )
+            } else if (isMatch) {
                 FaceVerificationResult.Match(
                     score = calibratedScore,
                     threshold = calibratedThreshold,
                     alignedFaceBitmap = bestAlignedBitmap!!,
-                    embedding = bestEmbedding!!
+                    embedding = bestEmbedding!!,
+                    frameScores = sims.toList()
                 )
             } else {
                 FaceVerificationResult.Mismatch(
                     score = calibratedScore,
                     threshold = calibratedThreshold,
-                    bestFrameBitmap = bestFrameBitmap
+                    bestFrameBitmap = bestFrameBitmap,
+                    frameScores = sims.toList()
                 )
             }
         }

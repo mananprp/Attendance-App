@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackingPointEntity::class,
         TrackingStopEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -112,6 +112,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE punches ADD COLUMN ref_user_id TEXT")
                 db.execSQL("ALTER TABLE punches ADD COLUMN ref_photo_hash TEXT")
                 db.execSQL("ALTER TABLE punches ADD COLUMN ref_photo_version INTEGER")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE punches ADD COLUMN frame_scores TEXT")
+                db.execSQL("ALTER TABLE punches ADD COLUMN match_score_raw REAL")
+                db.execSQL("ALTER TABLE app_config ADD COLUMN min_frames_passing INTEGER NOT NULL DEFAULT 2")
+                db.execSQL("ALTER TABLE app_config ADD COLUMN max_failed_attempts INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE app_config ADD COLUMN cooldown_seconds INTEGER NOT NULL DEFAULT 60")
             }
         }
     }

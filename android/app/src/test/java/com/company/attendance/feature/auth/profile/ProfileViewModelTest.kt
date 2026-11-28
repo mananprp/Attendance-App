@@ -253,6 +253,13 @@ class ProfileViewModelTest {
             photoChangeUsed = true
         )
         coEvery { apiService.replacePhotoV2(any()) } returns Response.success(replaceResponse)
+        coEvery { faceReferenceManager.ensureReference("EMP1001", force = true) } returns com.company.attendance.face.reference.ReferenceResult.Success(
+            bitmap = mockBitmap,
+            embedding = dummyEmbedding,
+            embeddingBytes = byteArrayOf(1, 2),
+            photoVersion = 2,
+            photoHash = "hash123"
+        )
 
         viewModel.openPhotoCapture()
         viewModel.onNewPhotoCaptured(mockBitmap)
@@ -268,11 +275,8 @@ class ProfileViewModelTest {
         assertFalse(viewModel.uiState.value.isPhotoCaptureOpen)
         assertNotNull(viewModel.uiState.value.successMessage)
 
+        coVerify { faceReferenceManager.ensureReference("EMP1001", force = true) }
         verify { tokenStorage.updatePhotoChangeUsed(true) }
-        verify { tokenStorage.updateHasPhoto(true, 2, any()) }
-
-        val embeddingSlot = slot<ByteArray>()
-        coVerify { userLocalDao.updateReferenceEmbeddingAndProof("EMP1001", capture(embeddingSlot), "EMP1001", 2, any(), any()) }
         coVerify { userLocalDao.updatePhotoChangeUsed("EMP1001", true, any()) }
     }
 

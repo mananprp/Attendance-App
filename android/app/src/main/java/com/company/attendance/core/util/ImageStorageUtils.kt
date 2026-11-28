@@ -18,6 +18,20 @@ object ImageStorageUtils {
     private const val TAG = "ImageStorageUtils"
     var defaultDispatcher: CoroutineDispatcher = Dispatchers.IO
 
+    fun saveProfilePhotoBytes(context: Context, userId: String, bytes: ByteArray): File? {
+        return try {
+            val file = File(context.filesDir, "profile_${userId}.jpg")
+            FileOutputStream(file).use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+            file
+        } catch (e: Exception) {
+            Log.e(TAG, "Error saving profile photo bytes for $userId: ${e.message}", e)
+            null
+        }
+    }
+
     fun saveProfilePhoto(context: Context, userId: String, bitmap: Bitmap): File? {
         return try {
             val file = File(context.filesDir, "profile_${userId}.jpg")
@@ -88,51 +102,5 @@ object ImageStorageUtils {
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting user data: ${e.message}", e)
         }
-    }
-
-    suspend fun fetchAndSaveProfilePhoto(
-        context: Context,
-        userId: String,
-        photoUrl: String,
-        okHttpClient: OkHttpClient
-    ): Bitmap? = withContext(defaultDispatcher) {
-        val targetUrl = BackendConfig.getFileUrl(photoUrl)
-        val separator = if (targetUrl.contains("?")) "&" else "?"
-        val cacheBustedUrl = "$targetUrl${separator}uid=$userId&t=${System.currentTimeMillis()}"
-        Log.d(TAG, "Fetching profile photo for user $userId from URL: $cacheBustedUrl")
-
-        try {
-            val request = Request.Builder()
-                .url(cacheBustedUrl)
-                .header("Accept", "image/*, */*")
-                .header("Cache-Control", "no-cache, no-store, must-revalidate")
-                .header("Pragma", "no-cache")
-                .build()
-
-            val response = okHttpClient.newCall(request).execute()
-            val statusCode = response.code
-            Log.d(TAG, "Photo download HTTP status $statusCode for user $userId (URL: $targetUrl)")
-
-            if (response.isSuccessful) {
-                val bytes = response.body?.bytes()
-                if (bytes != null && bytes.isNotEmpty()) {
-                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    if (bitmap != null) {
-                        saveProfilePhoto(context, userId, bitmap)
-                        Log.d(TAG, "Profile photo downloaded, decoded, and saved for user: $userId")
-                        return@withContext bitmap
-                    } else {
-                        Log.e(TAG, "Failed to decode photo bytes into Bitmap for user: $userId")
-                    }
-                } else {
-                    Log.w(TAG, "Empty response body received for profile photo of user: $userId")
-                }
-            } else {
-                Log.w(TAG, "Profile photo download failed with HTTP status $statusCode for URL: $targetUrl")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Exception during profile photo download for user $userId from $targetUrl: ${e.message}", e)
-        }
-        null
     }
 }

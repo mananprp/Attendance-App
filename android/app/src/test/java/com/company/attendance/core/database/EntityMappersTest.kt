@@ -80,19 +80,23 @@ class EntityMappersTest {
             imagePath = "/path/to/punch.jpg",
             syncStatus = SyncStatus.PENDING,
             syncAttempts = 0,
-            createdAtEpochMs = 1727670000000L
+            createdAtEpochMs = 1727670000000L,
+            frameScores = "0.75,0.72",
+            matchScoreRaw = 0.75f
         )
 
         val entity = punch.toEntity()
         assertEquals("uuid-1234", entity.punchUuid)
         assertEquals("IN", entity.type)
         assertEquals("NTP", entity.timeSource)
+        assertEquals(0.75f, entity.matchScoreRaw ?: 0f, 0.01f)
 
         val mapped = entity.toDomain()
         assertEquals(punch.punchUuid, mapped.punchUuid)
         assertEquals(PunchType.IN, mapped.type)
         assertEquals(TimeSource.NTP, mapped.timeSource)
         assertEquals(12.5f, mapped.distanceMeters, 0.01f)
+        assertEquals(0.75f, mapped.matchScoreRaw ?: 0f, 0.01f)
     }
 
     @Test

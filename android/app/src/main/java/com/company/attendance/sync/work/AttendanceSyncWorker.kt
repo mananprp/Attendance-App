@@ -90,7 +90,10 @@ class AttendanceSyncWorker @AssistedInject constructor(
                 shiftType = punch.shiftType.name,
                 refUserId = punch.refUserId,
                 refPhotoHash = punch.refPhotoHash,
-                refPhotoVersion = punch.refPhotoVersion
+                refPhotoVersion = punch.refPhotoVersion,
+                frameScores = punch.frameScores,
+                appVersion = com.company.attendance.BuildConfig.VERSION_NAME,
+                matchScoreRaw = punch.matchScoreRaw
             )
         }
 

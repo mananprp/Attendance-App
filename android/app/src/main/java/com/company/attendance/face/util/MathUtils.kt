@@ -53,6 +53,76 @@ object MathUtils {
         return (dot / denom).toFloat()
     }
 
+    data class FrameMatchEvaluation(
+        val isMatch: Boolean,
+        val bestScore: Float,
+        val passingCount: Int,
+        val requiredPassing: Int,
+        val isInsufficientFrames: Boolean = false
+    )
+
+    /**
+     * Stricter matching evaluation:
+     * Accept if and only if:
+     * 1. At least 2 frames were evaluated (scores.size >= 2). A single frame can never decide a punch.
+     * 2. The best score reaches the threshold, AND
+     * 3. At least min_frames_passing frames (default 2) reach the threshold.
+     */
+    fun evaluateFrameScores(
+        scores: List<Float>,
+        threshold: Float,
+        minFramesPassing: Int = 2
+    ): FrameMatchEvaluation {
+        if (scores.isEmpty()) {
+            return FrameMatchEvaluation(
+                isMatch = false,
+                bestScore = 0f,
+                passingCount = 0,
+                requiredPassing = minFramesPassing,
+                isInsufficientFrames = true
+            )
+        }
+        if (scores.size < 2) {
+            val bestScore = scores[0]
+            val passingCount = if (bestScore >= threshold) 1 else 0
+            return FrameMatchEvaluation(
+                isMatch = false,
+                bestScore = bestScore,
+                passingCount = passingCount,
+                requiredPassing = minFramesPassing,
+                isInsufficientFrames = true
+            )
+        }
+
+        val bestScore = scores.maxOrNull() ?: 0f
+        val passingCount = scores.count { it >= threshold }
+        val requiredPassing = if (scores.size < minFramesPassing) scores.size else minFramesPassing
+        val isMatch = bestScore >= threshold && passingCount >= requiredPassing
+        return FrameMatchEvaluation(
+            isMatch = isMatch,
+            bestScore = bestScore,
+            passingCount = passingCount,
+            requiredPassing = requiredPassing,
+            isInsufficientFrames = false
+        )
+    }
+
+    /**
+     * Returns the index of the highest score frame.
+     */
+    fun selectBestFrameIndex(scores: List<Float>): Int {
+        if (scores.isEmpty()) return -1
+        var bestIdx = 0
+        var bestVal = scores[0]
+        for (i in 1 until scores.size) {
+            if (scores[i] > bestVal) {
+                bestVal = scores[i]
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
     /**
      * Estimates Umeyama 2D similarity transform mapping source 5 points to destination 5 points.
      * Returns 2x3 affine matrix [ [a, b, tx], [c, d, ty] ] represented as 6-element FloatArray.

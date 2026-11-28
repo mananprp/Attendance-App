@@ -417,8 +417,8 @@ fun AdminScreen(
             onFetchLocation = { onCoords ->
                 viewModel.fetchCurrentLocation(onCoords)
             },
-            onConfirm = { officeId, name, lat, lng, radiusM ->
-                viewModel.createSite(officeId, name, lat, lng, radiusM)
+            onConfirm = { officeId, name, lat, lng, radiusM, requiredManpower ->
+                viewModel.createSite(officeId, name, lat, lng, radiusM, requiredManpower)
             }
         )
     }
@@ -509,8 +509,8 @@ fun AdminScreen(
             onFetchLocation = { onCoords ->
                 viewModel.fetchCurrentLocation(onCoords)
             },
-            onConfirm = { name, lat, lng, radiusM ->
-                viewModel.updateSite(targetSite.officeId, name, lat, lng, radiusM)
+            onConfirm = { name, lat, lng, radiusM, requiredManpower ->
+                viewModel.updateSite(targetSite.officeId, name, lat, lng, radiusM, requiredManpower)
             }
         )
     }
@@ -871,8 +871,13 @@ private fun SiteCardItem(
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
+                val manpowerSummary = if (site.requiredManpower != null) {
+                    "Manpower: ${site.currentManpower}/${site.requiredManpower}"
+                } else {
+                    "Manpower: ${site.currentManpower} working"
+                }
                 Text(
-                    text = "${site.officeId} • ${employeeCount} active staff • ${site.radiusM}m geofence",
+                    text = "${site.officeId} • $manpowerSummary • ${site.radiusM}m geofence",
                     style = AppTypographyTokens.Caption,
                     color = AppSecondaryText
                 )
@@ -1703,13 +1708,14 @@ private fun CreateSiteDialog(
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onFetchLocation: ((Double, Double) -> Unit) -> Unit,
-    onConfirm: (officeId: String, name: String, lat: Double, lng: Double, radiusM: Int) -> Unit
+    onConfirm: (officeId: String, name: String, lat: Double, lng: Double, radiusM: Int, requiredManpower: Int?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var officeId by remember { mutableStateOf("") }
     var latitudeText by remember { mutableStateOf("") }
     var longitudeText by remember { mutableStateOf("") }
     var radiusText by remember { mutableStateOf("100") }
+    var requiredManpowerText by remember { mutableStateOf("") }
     var isFetchingGps by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1849,11 +1855,23 @@ private fun CreateSiteDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
+                Spacer(modifier = Modifier.height(AppDimensions.Spacing12))
+
+                // 5. Required Manpower
+                AttendanceTextField(
+                    value = requiredManpowerText,
+                    onValueChange = { requiredManpowerText = it.filter { ch -> ch.isDigit() } },
+                    label = "Required Manpower (Optional)",
+                    placeholder = "e.g. 15",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing20))
 
                 val parsedLat = latitudeText.toDoubleOrNull()
                 val parsedLng = longitudeText.toDoubleOrNull()
                 val parsedRadius = radiusText.toIntOrNull() ?: 100
+                val parsedRequiredManpower = requiredManpowerText.toIntOrNull()
                 val isFormValid = name.isNotBlank() &&
                         officeId.isNotBlank() &&
                         parsedLat != null &&
@@ -1864,7 +1882,7 @@ private fun CreateSiteDialog(
                     text = if (isLoading) "Creating Site..." else "Create Site",
                     onClick = {
                         if (parsedLat != null && parsedLng != null) {
-                            onConfirm(officeId.trim(), name.trim(), parsedLat, parsedLng, parsedRadius)
+                            onConfirm(officeId.trim(), name.trim(), parsedLat, parsedLng, parsedRadius, parsedRequiredManpower)
                         }
                     },
                     enabled = !isLoading && isFormValid
@@ -1887,12 +1905,13 @@ private fun EditSiteDialog(
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onFetchLocation: ((Double, Double) -> Unit) -> Unit,
-    onConfirm: (name: String, lat: Double, lng: Double, radiusM: Int) -> Unit
+    onConfirm: (name: String, lat: Double, lng: Double, radiusM: Int, requiredManpower: Int?) -> Unit
 ) {
     var name by remember { mutableStateOf(site.name) }
     var latitudeText by remember { mutableStateOf("%.6f".format(Locale.US, site.latitude)) }
     var longitudeText by remember { mutableStateOf("%.6f".format(Locale.US, site.longitude)) }
     var radiusText by remember { mutableStateOf(site.radiusM.toString()) }
+    var requiredManpowerText by remember { mutableStateOf(site.requiredManpower?.toString() ?: "") }
     var isFetchingGps by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -2026,11 +2045,38 @@ private fun EditSiteDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
+                Spacer(modifier = Modifier.height(AppDimensions.Spacing12))
+
+                // Manpower (Auto-filled Currently Working + Editable Required)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppDimensions.Spacing8)
+                ) {
+                    AttendanceTextField(
+                        value = site.currentManpower.toString(),
+                        onValueChange = {},
+                        enabled = false,
+                        readOnly = true,
+                        label = "Currently Working",
+                        placeholder = "0",
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttendanceTextField(
+                        value = requiredManpowerText,
+                        onValueChange = { requiredManpowerText = it.filter { ch -> ch.isDigit() } },
+                        label = "Required Manpower",
+                        placeholder = "e.g. 15",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing20))
 
                 val parsedLat = latitudeText.toDoubleOrNull()
                 val parsedLng = longitudeText.toDoubleOrNull()
                 val parsedRadius = radiusText.toIntOrNull() ?: 100
+                val parsedRequiredManpower = requiredManpowerText.toIntOrNull()
                 val isFormValid = name.isNotBlank() &&
                         parsedLat != null &&
                         parsedLng != null &&
@@ -2049,7 +2095,7 @@ private fun EditSiteDialog(
                         text = if (isLoading) "Saving..." else "Save Changes",
                         onClick = {
                             if (parsedLat != null && parsedLng != null) {
-                                onConfirm(name.trim(), parsedLat, parsedLng, parsedRadius)
+                                onConfirm(name.trim(), parsedLat, parsedLng, parsedRadius, parsedRequiredManpower)
                             }
                         },
                         enabled = !isLoading && isFormValid,

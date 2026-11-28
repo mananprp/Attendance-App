@@ -88,4 +88,19 @@ export class SyncPunchItemDto {
   @IsNumber()
   @IsOptional()
   ref_photo_version?: number | null;
+
+  @ApiProperty({ example: '0.61,0.58,0.44', required: false, nullable: true })
+  @IsString()
+  @IsOptional()
+  frame_scores?: string | null;
+
+  @ApiProperty({ example: 0.612, required: false, nullable: true })
+  @IsNumber()
+  @IsOptional()
+  match_score_raw?: number | null;
+
+  @ApiProperty({ example: '1.0.0', required: false, nullable: true })
+  @IsString()
+  @IsOptional()
+  app_version?: string | null;
 }

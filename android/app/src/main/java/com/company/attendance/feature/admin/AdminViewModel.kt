@@ -141,7 +141,8 @@ class AdminViewModel @Inject constructor(
         name: String,
         latitude: Double,
         longitude: Double,
-        radiusM: Int = 100
+        radiusM: Int = 100,
+        requiredManpower: Int? = null
     ) {
         val trimmedId = officeId.trim().uppercase()
         val trimmedName = name.trim()
@@ -161,7 +162,8 @@ class AdminViewModel @Inject constructor(
                     longitude = longitude,
                     radiusM = radiusM,
                     timezone = "Asia/Kolkata",
-                    matchThreshold = 0.46f
+                    matchThreshold = 0.46f,
+                    requiredManpower = requiredManpower
                 )
                 val response = apiService.createAdminSite(request)
                 val result = NetworkHelper.parseResponse(response)
@@ -495,7 +497,8 @@ class AdminViewModel @Inject constructor(
         name: String,
         latitude: Double,
         longitude: Double,
-        radiusM: Int
+        radiusM: Int,
+        requiredManpower: Int? = null
     ) {
         val trimmedName = name.trim()
         if (trimmedName.isBlank()) {
@@ -510,7 +513,8 @@ class AdminViewModel @Inject constructor(
                     name = trimmedName,
                     latitude = latitude,
                     longitude = longitude,
-                    radiusM = radiusM
+                    radiusM = radiusM,
+                    requiredManpower = requiredManpower
                 )
                 val response = apiService.updateAdminSite(officeId, request)
                 val result = NetworkHelper.parseResponse(response)

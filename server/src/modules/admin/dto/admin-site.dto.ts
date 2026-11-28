@@ -27,4 +27,10 @@ export class AdminSiteDto {
 
   @ApiProperty({ example: 'EMP1001', required: false })
   created_by?: string;
+
+  @ApiProperty({ example: 15, required: false, nullable: true })
+  required_manpower?: number | null;
+
+  @ApiProperty({ example: 12 })
+  current_manpower: number;
 }

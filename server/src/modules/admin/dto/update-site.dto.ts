@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNumber, IsOptional, Min, Max } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsInt, Min, Max } from 'class-validator';
 
 export class UpdateSiteDto {
   @ApiPropertyOptional({ example: 'Noida Branch (Renamed)', description: 'Display name of the office site' })
@@ -33,4 +33,10 @@ export class UpdateSiteDto {
   @IsOptional()
   @IsNumber()
   match_threshold?: number;
+
+  @ApiPropertyOptional({ example: 15, description: 'Required manpower headcount for this site' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  required_manpower?: number | null;
 }

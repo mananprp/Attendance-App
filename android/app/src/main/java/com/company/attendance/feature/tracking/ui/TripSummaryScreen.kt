@@ -23,10 +23,12 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Navigation
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +56,9 @@ import java.util.Locale
 fun TripSummaryScreen(
     summary: TrackingTripSummary,
     onDoneClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSyncing: Boolean = false,
+    onRetrySync: (() -> Unit)? = null
 ) {
     val durationMins = Math.max(1, ((summary.endTimeUtc - summary.startTimeUtc) / 60000).toInt())
     val hrs = durationMins / 60
@@ -115,6 +119,14 @@ fun TripSummaryScreen(
             )
 
             Spacer(modifier = Modifier.height(AppDimensions.Spacing24))
+
+            // Route Map
+            TripRouteMap(
+                points = summary.points,
+                stops = summary.stops
+            )
+
+            Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
 
             // Metrics Cards Row
             Row(
@@ -186,6 +198,64 @@ fun TripSummaryScreen(
                             style = AppTypographyTokens.Title.copy(fontWeight = FontWeight.Bold),
                             color = AppPrimaryText
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
+
+            // Route & Sync Status Card
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = AppSurface,
+                border = BorderStroke(1.dp, AppBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = AppAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${summary.points.size} points recorded",
+                            style = AppTypographyTokens.BodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = AppPrimaryText
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (summary.isSynced) "Synced" else "Not synced",
+                            style = AppTypographyTokens.Caption.copy(fontWeight = FontWeight.Bold),
+                            color = if (summary.isSynced) AppSuccess else AppSecondaryText
+                        )
+                        if (!summary.isSynced && onRetrySync != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = AppAccent
+                                )
+                            } else {
+                                TextButton(onClick = onRetrySync) {
+                                    Text(
+                                        text = "Retry",
+                                        style = AppTypographyTokens.Caption.copy(fontWeight = FontWeight.Bold),
+                                        color = AppAccent
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

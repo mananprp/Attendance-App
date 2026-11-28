@@ -1,4 +1,13 @@
-import { AdminUser, AdminSite, AdminPunch, AdminDailyAttendance, AuthSession } from './types';
+import {
+  AdminUser,
+  AdminSite,
+  AdminPunch,
+  AdminDailyAttendance,
+  AuthSession,
+  AdminFlaggedPunch,
+  AdminAuditFilter,
+  AdminAuditResponse,
+} from './types';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'https://attendance.pess.co.in/v1';
 
@@ -102,6 +111,82 @@ export const api = {
 
     const query = params.toString() ? `?${params.toString()}` : '';
     return request<AdminPunch[]>(`/admin/punches${query}`);
+  },
+
+  async getFlaggedPunches(date?: string): Promise<AdminFlaggedPunch[]> {
+    const params = new URLSearchParams();
+    if (date) params.append('date', date);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return request<AdminFlaggedPunch[]>(`/admin/punches/flagged${query}`);
+  },
+
+  async getAuditPunches(filter: AdminAuditFilter = {}): Promise<AdminAuditResponse> {
+    const params = new URLSearchParams();
+    if (filter.from_date) params.append('from_date', filter.from_date);
+    if (filter.to_date) params.append('to_date', filter.to_date);
+    if (filter.user_id) params.append('user_id', filter.user_id);
+    if (filter.search) params.append('search', filter.search);
+    if (filter.site_code) params.append('site_code', filter.site_code);
+    if (filter.type) params.append('type', filter.type);
+    if (filter.flagged_only !== undefined) params.append('flagged_only', String(filter.flagged_only));
+    if (filter.min_raw !== undefined && filter.min_raw !== '') params.append('min_raw', filter.min_raw);
+    if (filter.max_raw !== undefined && filter.max_raw !== '') params.append('max_raw', filter.max_raw);
+    if (filter.limit !== undefined) params.append('limit', String(filter.limit));
+    if (filter.offset !== undefined) params.append('offset', String(filter.offset));
+
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return request<AdminAuditResponse>(`/admin/punches/audit${query}`);
+  },
+
+  async downloadAuditPunchesCsv(filter: AdminAuditFilter = {}): Promise<void> {
+    const params = new URLSearchParams();
+    if (filter.from_date) params.append('from_date', filter.from_date);
+    if (filter.to_date) params.append('to_date', filter.to_date);
+    if (filter.user_id) params.append('user_id', filter.user_id);
+    if (filter.search) params.append('search', filter.search);
+    if (filter.site_code) params.append('site_code', filter.site_code);
+    if (filter.type) params.append('type', filter.type);
+    if (filter.flagged_only !== undefined) params.append('flagged_only', String(filter.flagged_only));
+    if (filter.min_raw !== undefined && filter.min_raw !== '') params.append('min_raw', filter.min_raw);
+    if (filter.max_raw !== undefined && filter.max_raw !== '') params.append('max_raw', filter.max_raw);
+
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const token = getAuthToken();
+
+    const response = await fetch(`${API_BASE}/admin/punches/audit/export${query}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error('Failed to export audit CSV');
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `attendance_audit_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  async fetchUserPhotoObjectUrl(userId: string): Promise<string | null> {
+    const token = getAuthToken();
+    const response = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/photo`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`Failed to load photo for ${userId}`);
+    }
+    const blob = await response.blob();
+    return window.URL.createObjectURL(blob);
   },
 
   async downloadPunchesCsv(filter: {
@@ -279,6 +364,7 @@ export const api = {
     longitude: number;
     radius_m?: number;
     timezone?: string;
+    required_manpower?: number;
   }): Promise<AdminSite> {
     return request<AdminSite>('/admin/sites', {
       method: 'POST',
@@ -295,6 +381,7 @@ export const api = {
       radius_m?: number;
       timezone?: string;
       match_threshold?: number;
+      required_manpower?: number | null;
     },
   ): Promise<AdminSite> {
     return request<AdminSite>(`/admin/sites/${officeId}`, {

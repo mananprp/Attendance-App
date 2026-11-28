@@ -40,6 +40,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
   const [newLatitude, setNewLatitude] = useState('');
   const [newLongitude, setNewLongitude] = useState('');
   const [newRadiusM, setNewRadiusM] = useState('100');
+  const [newRequiredManpower, setNewRequiredManpower] = useState('');
   const [creating, setCreating] = useState(false);
   const [gettingLocation, setGettingLocation] = useState(false);
 
@@ -49,6 +50,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
   const [editLatitude, setEditLatitude] = useState('');
   const [editLongitude, setEditLongitude] = useState('');
   const [editRadiusM, setEditRadiusM] = useState('100');
+  const [editRequiredManpower, setEditRequiredManpower] = useState('');
   const [updating, setUpdating] = useState(false);
   const [gettingEditLocation, setGettingEditLocation] = useState(false);
 
@@ -123,12 +125,14 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         longitude: lng,
         radius_m: rad,
         timezone: 'Asia/Kolkata',
+        required_manpower: newRequiredManpower.trim() ? parseInt(newRequiredManpower, 10) : undefined,
       });
       setShowCreateModal(false);
       setNewName('');
       setNewLatitude('');
       setNewLongitude('');
       setNewRadiusM('100');
+      setNewRequiredManpower('');
       setActionSuccess('Office site created successfully!');
       setTimeout(() => setActionSuccess(null), 3000);
       await onRefreshSites();
@@ -145,6 +149,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
     setEditLatitude(site.latitude.toString());
     setEditLongitude(site.longitude.toString());
     setEditRadiusM(site.radius_m.toString());
+    setEditRequiredManpower(site.required_manpower != null ? site.required_manpower.toString() : '');
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -168,6 +173,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         latitude: lat,
         longitude: lng,
         radius_m: rad,
+        required_manpower: editRequiredManpower.trim() ? parseInt(editRequiredManpower, 10) : null,
       });
       setEditingSite(null);
       setActionSuccess(`Site '${editName.trim()}' updated successfully!`);
@@ -281,6 +287,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                 <th>Site Name</th>
                 <th>GPS Coordinates</th>
                 <th>Geofence Radius</th>
+                <th>Manpower (Working / Req)</th>
                 <th>Status</th>
                 <th>Timezone</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
@@ -289,7 +296,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             <tbody>
               {sites.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
                     No office sites configured. Click "Create New Site" to add one.
                   </td>
                 </tr>
@@ -327,6 +334,11 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                       </td>
                       <td>
                         <span className="badge badge-office">{site.radius_m}m</span>
+                      </td>
+                      <td>
+                        <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>
+                          {site.current_manpower ?? 0} / {site.required_manpower != null ? site.required_manpower : '—'}
+                        </span>
                       </td>
                       <td>
                         {isActive ? (
@@ -477,6 +489,18 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                     max={10000}
                   />
                 </div>
+
+                <div className="filter-group">
+                  <label className="filter-label">Required Manpower (Optional)</label>
+                  <input
+                    type="number"
+                    className="input"
+                    placeholder="e.g. 15"
+                    value={newRequiredManpower}
+                    onChange={(e) => setNewRequiredManpower(e.target.value)}
+                    min={0}
+                  />
+                </div>
               </div>
 
               <div className="modal-footer">
@@ -578,6 +602,30 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                     min={10}
                     max={10000}
                   />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="filter-group">
+                    <label className="filter-label">Currently Working (Auto)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={editingSite.current_manpower ?? 0}
+                      disabled
+                      style={{ background: '#f8fafc', color: 'var(--text-secondary)' }}
+                    />
+                  </div>
+                  <div className="filter-group">
+                    <label className="filter-label">Required Manpower</label>
+                    <input
+                      type="number"
+                      className="input"
+                      placeholder="e.g. 15"
+                      value={editRequiredManpower}
+                      onChange={(e) => setEditRequiredManpower(e.target.value)}
+                      min={0}
+                    />
+                  </div>
                 </div>
               </div>
 

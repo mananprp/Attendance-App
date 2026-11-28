@@ -63,6 +63,7 @@ import com.company.attendance.design.theme.AppDimensions
 import com.company.attendance.design.theme.AppHeaderBackground
 import com.company.attendance.design.theme.AppPrimaryText
 import com.company.attendance.design.theme.AppSecondaryText
+import com.company.attendance.design.theme.AppSuccess
 import com.company.attendance.design.theme.AppSurface
 import com.company.attendance.design.theme.AppTypographyTokens
 import com.company.attendance.design.theme.AppWarning
@@ -256,7 +257,9 @@ fun TrackerScreen(
                         completedSessions.forEach { session ->
                             TripHistoryCard(
                                 session = session,
-                                onClick = { viewModel.viewPastTripSummary(session.sessionId) }
+                                isSyncing = isSyncing,
+                                onClick = { viewModel.viewPastTripSummary(session.sessionId) },
+                                onRetryClick = { viewModel.retrySync(session.sessionId) }
                             )
                         }
                     }
@@ -278,6 +281,8 @@ fun TrackerScreen(
         completedTripSummary?.let { summary ->
             TripSummaryScreen(
                 summary = summary,
+                isSyncing = isSyncing,
+                onRetrySync = { viewModel.retrySync(summary.sessionId) },
                 onDoneClick = { viewModel.clearCompletedTrip() }
             )
         }
@@ -405,7 +410,9 @@ private fun StopItemCard(
 @Composable
 private fun TripHistoryCard(
     session: TrackingSessionEntity,
-    onClick: () -> Unit
+    isSyncing: Boolean,
+    onClick: () -> Unit,
+    onRetryClick: () -> Unit
 ) {
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale.getDefault()) }
     val formattedDate = remember(session.startTimeUtc) {
@@ -463,13 +470,38 @@ private fun TripHistoryCard(
                     )
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "$distanceText • $durationText",
-                    style = AppTypographyTokens.Caption.copy(
-                        color = AppSecondaryText,
-                        fontWeight = FontWeight.Medium
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "$distanceText • $durationText",
+                        style = AppTypographyTokens.Caption.copy(
+                            color = AppSecondaryText,
+                            fontWeight = FontWeight.Medium
+                        )
                     )
-                )
+                    Text(
+                        text = if (session.isSynced) "Synced" else "Not synced",
+                        style = AppTypographyTokens.Caption.copy(
+                            color = if (session.isSynced) AppSuccess else AppWarning,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+            }
+
+            if (!session.isSynced) {
+                TextButton(
+                    onClick = onRetryClick,
+                    enabled = !isSyncing
+                ) {
+                    Text(
+                        text = "Retry",
+                        style = AppTypographyTokens.Caption.copy(
+                            color = AppAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
             }
 
             Icon(

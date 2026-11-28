@@ -252,23 +252,12 @@ class ProfileViewModel @Inject constructor(
                 val parseResult = NetworkHelper.parseResponse(response)
 
                 parseResult.onSuccess { uploadDto ->
-                    val embeddingBytes = EmbeddingUtils.floatArrayToByteArray(embedding)
-                    val photoHash = uploadDto.hash ?: FaceReferenceManager.computeSha256Hex(ImageUtils.bitmapToJpegBytes(bitmap))
-
                     if (userId.isNotBlank()) {
-                        userLocalDao.updateReferenceEmbeddingAndProof(
-                            userId = userId,
-                            embedding = embeddingBytes,
-                            ownerUserId = userId,
-                            photoVersion = uploadDto.version,
-                            photoHash = photoHash
-                        )
                         userLocalDao.updatePhotoChangeUsed(userId, true)
-                        ImageStorageUtils.saveProfilePhoto(context, userId, bitmap)
+                        faceReferenceManager.ensureReference(userId, force = true)
                     }
 
                     tokenStorage.updatePhotoChangeUsed(true)
-                    tokenStorage.updateHasPhoto(hasPhoto = true, version = uploadDto.version, hash = photoHash)
 
                     _uiState.update {
                         it.copy(

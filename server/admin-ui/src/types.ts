@@ -19,6 +19,8 @@ export interface AdminSite {
   match_threshold: number;
   is_active?: boolean;
   created_by?: string;
+  required_manpower?: number | null;
+  current_manpower?: number;
 }
 
 export interface AdminPunch {
@@ -38,6 +40,55 @@ export interface AdminPunch {
   maps_url: string;
   distance_m: number;
   match_score: number;
+}
+
+export interface AdminFlaggedPunch {
+  punch_uuid: string;
+  user_id: string;
+  user_name: string;
+  date_local: string;
+  type: 'IN' | 'OUT';
+  punch_time_utc: string;
+  match_score: number;
+  match_score_raw: number | null;
+  frame_scores: string | null;
+  app_version: string | null;
+  ref_user_id: string | null;
+  ref_photo_hash: string | null;
+  ref_photo_version: number | null;
+  review_flags: string[];
+}
+
+export interface AdminAuditPunch extends AdminFlaggedPunch {
+  user_site_code: string | null;
+  punch_time_local: string;
+  location_type: 'OFFICE' | 'NEW_LOCATION' | string;
+  distance_m: number | null;
+  time_source: 'NTP' | 'DEVICE' | string;
+  time_unverified: boolean;
+  site_match_threshold: number;
+  margin_over_threshold: number | null;
+  ref_owner_mismatch: boolean;
+  ref_hash_matches_active_photo: boolean | null;
+}
+
+export interface AdminAuditResponse {
+  total: number;
+  items: AdminAuditPunch[];
+}
+
+export interface AdminAuditFilter {
+  from_date?: string;
+  to_date?: string;
+  user_id?: string;
+  search?: string;
+  site_code?: string;
+  type?: 'IN' | 'OUT' | '';
+  flagged_only?: boolean;
+  min_raw?: string;
+  max_raw?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface AdminDailyAttendance {

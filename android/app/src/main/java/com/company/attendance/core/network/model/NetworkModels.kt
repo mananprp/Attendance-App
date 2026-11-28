@@ -43,7 +43,9 @@ data class AdminSiteDto(
     @SerialName("radius_m") val radiusM: Int,
     @SerialName("timezone") val timezone: String,
     @SerialName("match_threshold") val matchThreshold: Float,
-    @SerialName("is_active") val isActive: Boolean = true
+    @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("required_manpower") val requiredManpower: Int? = null,
+    @SerialName("current_manpower") val currentManpower: Int = 0
 )
 
 @Serializable
@@ -82,7 +84,8 @@ data class CreateSiteRequestDto(
     @SerialName("longitude") val longitude: Double,
     @SerialName("radius_m") val radiusM: Int = 100,
     @SerialName("timezone") val timezone: String = "Asia/Kolkata",
-    @SerialName("match_threshold") val matchThreshold: Float = 0.46f
+    @SerialName("match_threshold") val matchThreshold: Float = 0.46f,
+    @SerialName("required_manpower") val requiredManpower: Int? = null
 )
 
 @Serializable
@@ -114,7 +117,8 @@ data class UpdateSiteRequestDto(
     @SerialName("longitude") val longitude: Double? = null,
     @SerialName("radius_m") val radiusM: Int? = null,
     @SerialName("timezone") val timezone: String? = null,
-    @SerialName("match_threshold") val matchThreshold: Float? = null
+    @SerialName("match_threshold") val matchThreshold: Float? = null,
+    @SerialName("required_manpower") val requiredManpower: Int? = null
 )
 
 @Serializable
@@ -157,7 +161,10 @@ data class AppConfigResponseDto(
     @SerialName("sync_windows") val syncWindows: List<String>,
     @SerialName("sync_jitter_minutes") val syncJitterMinutes: Int,
     @SerialName("match_threshold") val matchThreshold: Float,
-    @SerialName("assigned_sites") val assignedSites: List<OfficeSiteDto>? = null
+    @SerialName("assigned_sites") val assignedSites: List<OfficeSiteDto>? = null,
+    @SerialName("min_frames_passing") val minFramesPassing: Int? = 2,
+    @SerialName("max_failed_attempts") val maxFailedAttempts: Int? = 3,
+    @SerialName("cooldown_seconds") val cooldownSeconds: Int? = 60
 )
 
 @Serializable
@@ -195,7 +202,10 @@ data class SyncPunchItemDto(
     @SerialName("shift_type") val shiftType: String = "GENERAL",
     @SerialName("ref_user_id") val refUserId: String? = null,
     @SerialName("ref_photo_hash") val refPhotoHash: String? = null,
-    @SerialName("ref_photo_version") val refPhotoVersion: Int? = null
+    @SerialName("ref_photo_version") val refPhotoVersion: Int? = null,
+    @SerialName("frame_scores") val frameScores: String? = null,
+    @SerialName("app_version") val appVersion: String? = null,
+    @SerialName("match_score_raw") val matchScoreRaw: Float? = null
 )
 
 @Serializable

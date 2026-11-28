@@ -70,6 +70,9 @@ class RemoteConfigRepositoryImpl @Inject constructor(
                     syncJitterMinutes = dto.syncJitterMinutes,
                     matchThreshold = dto.matchThreshold,
                     assignedSitesJson = json.encodeToString(mappedSites),
+                    minFramesPassing = dto.minFramesPassing ?: 2,
+                    maxFailedAttempts = dto.maxFailedAttempts ?: 3,
+                    cooldownSeconds = dto.cooldownSeconds ?: 60,
                     lastFetchedAt = System.currentTimeMillis()
                 )
                 appConfigDao.insertOrUpdate(entity)
@@ -94,7 +97,10 @@ class RemoteConfigRepositoryImpl @Inject constructor(
             syncWindows = listOf("16:00", "00:00"),
             syncJitterMinutes = 30,
             matchThreshold = 0.46f,
-            lastFetchedAt = 0L
+            lastFetchedAt = 0L,
+            minFramesPassing = 2,
+            maxFailedAttempts = 3,
+            cooldownSeconds = 60
         )
     }
 }

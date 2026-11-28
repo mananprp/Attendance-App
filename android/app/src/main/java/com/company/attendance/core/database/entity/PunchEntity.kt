@@ -72,6 +72,12 @@ data class PunchEntity(
     val refPhotoHash: String? = null,
 
     @ColumnInfo(name = "ref_photo_version")
-    val refPhotoVersion: Int? = null
+    val refPhotoVersion: Int? = null,
+
+    @ColumnInfo(name = "frame_scores")
+    val frameScores: String? = null,
+
+    @ColumnInfo(name = "match_score_raw")
+    val matchScoreRaw: Float? = null
 )
 

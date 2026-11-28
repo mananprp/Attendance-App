@@ -58,10 +58,18 @@ describe('UsersController', () => {
   });
 
   it('should get active photo', async () => {
-    const result = await controller.getActivePhoto(mockUser);
+    const mockReq = { headers: {}, query: {} } as any;
+    const result = await controller.getActivePhoto(mockUser, mockReq);
     expect(result.version).toBe(1);
     expect(result.photo_url).toBe('/v1/users/me/photo/file');
     expect(usersService.getActivePhoto).toHaveBeenCalledWith('EMP1001');
+  });
+
+  it('should throw ForbiddenException if query uid differs from token user', async () => {
+    const mockReq = { headers: {}, query: { uid: 'DIFFERENT_USER' } } as any;
+    await expect(controller.getActivePhoto(mockUser, mockReq)).rejects.toThrow();
+    const mockRes = { setHeader: jest.fn(), status: jest.fn(), send: jest.fn() } as any;
+    await expect(controller.getActivePhotoFile(mockUser, mockReq, mockRes)).rejects.toThrow();
   });
 
   describe('getActivePhotoFile', () => {
@@ -108,7 +116,7 @@ describe('UsersController', () => {
       const mockRes = { setHeader, status, send } as any;
       const mockReq = { headers: {} } as any;
 
-      await controller.getActivePhoto(userA);
+      await controller.getActivePhoto(userA, mockReq);
       expect(usersService.getActivePhoto).toHaveBeenCalledWith('USER_A');
 
       await controller.getActivePhotoFile(userA, mockReq, mockRes);

@@ -1,12 +1,12 @@
 import React from 'react';
 import { AuthSession } from '../types';
 import { clearSession } from '../api';
-import { Building2, Users, Clock, LogOut, Shield, Navigation } from 'lucide-react';
+import { Building2, Users, Clock, LogOut, Shield, Navigation, ShieldAlert } from 'lucide-react';
 
 interface NavbarProps {
   session: AuthSession;
-  activeTab: 'punches' | 'users' | 'sites' | 'tracking';
-  onSelectTab: (tab: 'punches' | 'users' | 'sites' | 'tracking') => void;
+  activeTab: 'punches' | 'users' | 'sites' | 'tracking' | 'audit';
+  onSelectTab: (tab: 'punches' | 'users' | 'sites' | 'tracking' | 'audit') => void;
   onLogout: () => void;
 }
 
@@ -66,6 +66,15 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
             <Navigation size={18} />
             <span>Field Tracking</span>
           </button>
+          {session.user.role === 'ADMIN' && (
+            <button
+              className={`nav-tab ${activeTab === 'audit' ? 'active' : ''}`}
+              onClick={() => onSelectTab('audit')}
+            >
+              <ShieldAlert size={18} />
+              <span>Audit Trail</span>
+            </button>
+          )}
         </nav>
 
         <div className="nav-profile">

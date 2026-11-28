@@ -24,6 +24,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.Path
@@ -59,6 +60,11 @@ interface AttendanceApiService {
 
     @GET("users/me/photo")
     suspend fun getActivePhoto(): Response<PhotoDetailResponseDto>
+
+    @GET("users/me/photo")
+    suspend fun getActivePhotoWithToken(
+        @Header("Authorization") auth: String
+    ): Response<PhotoDetailResponseDto>
 
     @Multipart
     @POST("attendance/sync")
@@ -153,4 +159,12 @@ interface AttendanceApiService {
         @Path("id") sessionId: String,
         @Body request: com.company.attendance.core.network.model.FinishTrackingRequestDto
     ): Response<com.company.attendance.core.network.model.FinishTrackingResponseDto>
+
+    @GET("tracking/sessions/my")
+    suspend fun getMyTrackingSessions(): Response<List<com.company.attendance.core.network.model.ServerTrackingSessionDto>>
+
+    @GET("tracking/sessions/{id}")
+    suspend fun getTrackingSessionDetails(
+        @Path("id") sessionId: String
+    ): Response<com.company.attendance.core.network.model.ServerTrackingSessionDetailsDto>
 }

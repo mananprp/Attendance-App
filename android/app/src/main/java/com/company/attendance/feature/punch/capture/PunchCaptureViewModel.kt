@@ -24,8 +24,10 @@ import kotlinx.coroutines.launch
 import com.company.attendance.core.network.AttendanceApiService
 import com.company.attendance.core.network.NetworkHelper
 import com.company.attendance.core.util.ImageStorageUtils
+import com.company.attendance.face.guard.PunchAttemptGuard
 import com.company.attendance.face.reference.FaceReferenceManager
 import com.company.attendance.face.reference.ReferenceResult
+import com.company.attendance.face.reference.EmbeddingVerificationResult
 import okhttp3.OkHttpClient
 import java.time.Instant
 import java.time.ZoneId
@@ -45,7 +47,8 @@ class PunchCaptureViewModel @Inject constructor(
     private val trustedTimeProvider: TrustedTimeProvider,
     private val remoteConfigRepository: RemoteConfigRepository,
     private val punchRepository: PunchRepository,
-    private val faceReferenceManager: FaceReferenceManager
+    private val faceReferenceManager: FaceReferenceManager,
+    private val punchAttemptGuard: PunchAttemptGuard
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PunchCaptureUiState())
@@ -136,10 +139,37 @@ class PunchCaptureViewModel @Inject constructor(
                 return@launch
             }
 
+            // Check retry cooldown guard
+            val cooldown = punchAttemptGuard.checkCooldown(userId)
+            if (cooldown.isBlocked) {
+                _uiState.update {
+                    it.copy(
+                        step = CaptureStep.FAILURE,
+                        failureTitle = "Too Many Attempts",
+                        failureMessage = "Too many failed face match attempts. Please wait ${cooldown.remainingSeconds} seconds before trying again.",
+                        failureReason = "Retry limiter active. Cooldown remaining: ${cooldown.remainingSeconds}s."
+                    )
+                }
+                return@launch
+            }
+
             val isValid = faceReferenceManager.validateLocalReference(userId)
             if (!isValid) {
                 val ensureResult = faceReferenceManager.ensureReference(userId)
                 if (ensureResult !is ReferenceResult.Success) {
+                    _uiState.update {
+                        it.copy(
+                            step = CaptureStep.FAILURE,
+                            failureTitle = "Face Profile Required",
+                            failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
+                            failureReason = "Face profile proof could not be verified."
+                        )
+                    }
+                    return@launch
+                }
+            } else {
+                val embeddingResult = faceReferenceManager.verifyEmbeddingMatchesPhoto(userId)
+                if (embeddingResult is EmbeddingVerificationResult.Mismatch) {
                     _uiState.update {
                         it.copy(
                             step = CaptureStep.FAILURE,
@@ -304,12 +334,13 @@ class PunchCaptureViewModel @Inject constructor(
             val referenceEmbedding = CameraCaptureUtils.byteArrayToFloatArray(finalEmbeddingBytes)
             val config = remoteConfigRepository.getConfig()
             val threshold = config.matchThreshold
+            val minFrames = config.minFramesPassing
 
             val streamingSession = currentStreamingSession
             val result = if (streamingSession != null) {
-                streamingSession.finish(referenceEmbedding, threshold)
+                streamingSession.finish(referenceEmbedding, threshold, minFrames)
             } else {
-                faceVerifier.verifyPunchFrames(emptyList(), referenceEmbedding, threshold)
+                faceVerifier.verifyPunchFrames(emptyList(), referenceEmbedding, threshold, minFrames)
             }
 
             handleVerificationResult(result, threshold)
@@ -340,7 +371,11 @@ class PunchCaptureViewModel @Inject constructor(
                 // 3. Record punch in Room database
                 val userId = tokenStorage.getUserId() ?: ""
                 val userEntity = if (userId.isNotBlank()) userLocalDao.getUserDirect(userId) else null
+                punchAttemptGuard.recordSuccess(userId)
                 _uiState.update { it.copy(isSavingPunch = true) }
+
+                val frameScoresStr = result.frameScores.takeIf { it.isNotEmpty() }?.joinToString(",")
+                val rawBestScore = result.frameScores.maxOrNull()
 
                 val recordResult = punchRepository.recordPunch(
                     userId = userId,
@@ -354,7 +389,9 @@ class PunchCaptureViewModel @Inject constructor(
                     locationType = targetLocationType,
                     refUserId = userEntity?.ownerUserId ?: userId,
                     refPhotoHash = userEntity?.photoHash,
-                    refPhotoVersion = userEntity?.photoVersion
+                    refPhotoVersion = userEntity?.photoVersion,
+                    frameScores = frameScoresStr,
+                    matchScoreRaw = rawBestScore
                 )
 
                 _uiState.update { it.copy(isSavingPunch = false) }
@@ -383,13 +420,44 @@ class PunchCaptureViewModel @Inject constructor(
                 }
             }
 
-            is FaceVerificationResult.Mismatch -> {
+            is FaceVerificationResult.InsufficientFrames -> {
                 _uiState.update {
                     it.copy(
                         step = CaptureStep.FAILURE,
-                        failureTitle = "Face Mismatch",
-                        failureMessage = "The captured face does not match your registered profile photo.",
-                        failureReason = "Match score: ${(result.score * 100).toInt()}% (Required: ${(result.threshold * 100).toInt()}%)",
+                        failureTitle = "Hold Still",
+                        failureMessage = "Hold still and try again. At least 2 clear facial frames are required for verification.",
+                        failureReason = "Insufficient clear frames captured (${result.frameScores.size} frame(s) processed)."
+                    )
+                }
+            }
+
+            is FaceVerificationResult.Mismatch -> {
+                val config = remoteConfigRepository.getConfig()
+                val currentUserId = tokenStorage.getUserId() ?: ""
+                val cooldown = punchAttemptGuard.recordFailure(
+                    userId = currentUserId,
+                    maxAttempts = config.maxFailedAttempts,
+                    cooldownSeconds = config.cooldownSeconds
+                )
+
+                val failureTitle = if (cooldown.isBlocked) "Too Many Attempts" else "Face Mismatch"
+                val failureMessage = if (cooldown.isBlocked) {
+                    "Too many failed face match attempts. Please wait ${cooldown.remainingSeconds} seconds before trying again."
+                } else {
+                    "The captured face does not match your registered profile photo."
+                }
+                val failureReason = if (cooldown.isBlocked) {
+                    "Match score: ${(result.score * 100).toInt()}% (Required: ${(result.threshold * 100).toInt()}%). Cooldown active (${cooldown.remainingSeconds}s)."
+                } else {
+                    "Match score: ${(result.score * 100).toInt()}% (Required: ${(result.threshold * 100).toInt()}%)"
+                }
+
+                _uiState.update {
+                    it.copy(
+                        step = CaptureStep.FAILURE,
+                        failureTitle = failureTitle,
+                        failureMessage = failureMessage,
+                        failureReason = failureReason,
                         matchScore = result.score,
                         requiredThreshold = result.threshold
                     )

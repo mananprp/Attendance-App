@@ -115,6 +115,9 @@ class HomeViewModel @Inject constructor(
             // 1. Facet 1: Photo & Biometric Integrity
             try {
                 val hasPhotoValid = faceReferenceManager.syncPhotoReferenceState(userId)
+                if (hasPhotoValid) {
+                    faceReferenceManager.verifyEmbeddingMatchesPhoto(userId)
+                }
                 val updatedBmp = if (hasPhotoValid) ImageStorageUtils.loadProfilePhoto(context, userId) else null
                 _uiState.update { it.copy(profilePhotoBitmap = updatedBmp) }
             } catch (e: Exception) {
@@ -721,9 +724,9 @@ class HomeViewModel @Inject constructor(
                     if (locationStatus.isInside) {
                         val userId = tokenStorage.getUserId() ?: ""
 
-                        // Pre-punch photo validation: ensure photo was not reset on server
-                        val isPhotoValid = faceReferenceManager.syncPhotoReferenceState(userId)
-                        if (!isPhotoValid) {
+                        // Instant offline reference check: no network calls on punch click.
+                        // Server photo/config sync runs strictly in background on app start/resume.
+                        if (userId.isNotBlank() && !faceReferenceManager.validateLocalReference(userId)) {
                             _uiState.update { it.copy(geofenceDialogState = GeofenceDialogState.PhotoResetRequired) }
                             return@launch
                         }

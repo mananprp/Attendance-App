@@ -8,8 +8,8 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
-  const [userId, setUserId] = useState('EMP1001');
-  const [password, setPassword] = useState('Password@123');
+  const [userId, setUserId] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,12 +30,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickFill = (id: string) => {
-    setUserId(id);
-    setPassword('Password@123');
-    setError(null);
   };
 
   return (
@@ -111,28 +105,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             )}
           </button>
         </form>
-
-        <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600 }}>
-            QUICK ACCESS ADMIN ACCOUNTS:
-          </p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => handleQuickFill('EMP1001')}
-            >
-              EMP1001
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => handleQuickFill('EMP2001')}
-            >
-              EMP2001
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

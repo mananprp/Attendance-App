@@ -95,3 +95,90 @@ data class FinishTrackingResponseDto(
     @SerialName("totalPointsSaved")
     val totalPointsSaved: Int = 0
 )
+
+@Serializable
+data class ServerTrackingSessionDto(
+    @SerialName("id")
+    val id: String,
+
+    @SerialName("startTimeUtc")
+    val startTimeUtc: String,
+
+    @SerialName("endTimeUtc")
+    val endTimeUtc: String? = null,
+
+    @SerialName("totalDistanceM")
+    val totalDistanceM: Float = 0f,
+
+    @SerialName("status")
+    val status: String = "COMPLETED"
+)
+
+@Serializable
+data class ServerTrackingPointDto(
+    @SerialName("id")
+    val id: String,
+
+    @SerialName("sessionId")
+    val sessionId: String,
+
+    @SerialName("latitude")
+    val latitude: Double,
+
+    @SerialName("longitude")
+    val longitude: Double,
+
+    @SerialName("accuracyM")
+    val accuracyM: Float? = null,
+
+    @SerialName("recordedAtUtc")
+    val recordedAtUtc: String,
+
+    @SerialName("isPausedGap")
+    val isPausedGap: Boolean = false
+)
+
+@Serializable
+data class ServerTrackingStopDto(
+    @SerialName("id")
+    val id: String,
+
+    @SerialName("sessionId")
+    val sessionId: String,
+
+    @SerialName("latitude")
+    val latitude: Double,
+
+    @SerialName("longitude")
+    val longitude: Double,
+
+    @SerialName("stopName")
+    val stopName: String? = null,
+
+    @SerialName("arrivedAtUtc")
+    val arrivedAtUtc: String
+)
+
+@Serializable
+data class ServerTrackingSessionDetailsDto(
+    @SerialName("id")
+    val id: String,
+
+    @SerialName("startTimeUtc")
+    val startTimeUtc: String,
+
+    @SerialName("endTimeUtc")
+    val endTimeUtc: String? = null,
+
+    @SerialName("totalDistanceM")
+    val totalDistanceM: Float = 0f,
+
+    @SerialName("status")
+    val status: String = "COMPLETED",
+
+    @SerialName("points")
+    val points: List<ServerTrackingPointDto> = emptyList(),
+
+    @SerialName("stops")
+    val stops: List<ServerTrackingStopDto> = emptyList()
+)

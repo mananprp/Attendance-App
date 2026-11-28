@@ -14,12 +14,8 @@ import android.util.Log
 import com.company.attendance.core.database.dao.TrackingDao
 import com.company.attendance.core.database.entity.TrackingPointEntity
 import com.company.attendance.core.database.entity.TrackingSessionEntity
-import com.company.attendance.core.network.AttendanceApiService
-import com.company.attendance.core.network.model.FinishTrackingRequestDto
-import com.company.attendance.core.network.model.NetworkTrackingPointDto
-import com.company.attendance.core.network.model.NetworkTrackingStopDto
-import com.company.attendance.core.storage.TokenStorage
 import com.company.attendance.feature.tracking.notification.TrackingNotificationManager
+import com.company.attendance.feature.tracking.work.TrackingSyncWorker
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -29,9 +25,11 @@ import com.google.android.gms.location.Priority
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
 
@@ -41,19 +39,14 @@ class LocationTrackerService : Service() {
     @Inject
     lateinit var trackingDao: TrackingDao
 
-    @Inject
-    lateinit var apiService: AttendanceApiService
-
-    @Inject
-    lateinit var tokenStorage: TokenStorage
-
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var notificationManager: TrackingNotificationManager
     private lateinit var fusedLocationClient: FusedLocationProviderClient
 
+    private val locationFilter = LocationFilter()
+
     private var activeSessionId: String? = null
     private var isPaused = false
-    private var lastLocation: Location? = null
     private var isReceiverRegistered = false
     private var midnightJob: kotlinx.coroutines.Job? = null
 
@@ -104,8 +97,8 @@ class LocationTrackerService : Service() {
                 val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: UUID.randomUUID().toString()
                 startTracking(sessionId)
             }
-            ACTION_RESUME -> {
-                resumeTracking()
+            ACTION_RESUME, null -> {
+                restoreAndResumeTracking()
             }
             ACTION_STOP -> {
                 stopTrackingSession()
@@ -114,12 +107,11 @@ class LocationTrackerService : Service() {
         return START_STICKY
     }
 
-    @SuppressLint("MissingPermission")
     private fun startTracking(sessionId: String) {
         activeSessionId = sessionId
         isPaused = false
+        locationFilter.reset()
 
-        // Start foreground notification immediately
         startForeground(
             TrackingNotificationManager.NOTIFICATION_ID,
             notificationManager.buildActiveNotification("0m", "0.0 km")
@@ -137,7 +129,58 @@ class LocationTrackerService : Service() {
             }
         }
 
-        // Register Providers Changed Receiver to catch GPS being turned off in background
+        registerProvidersReceiverIfNeeded()
+        requestLocationUpdates(locationFilter.currentSpeedBand)
+        checkGpsState()
+        scheduleMidnightAutoStop()
+    }
+
+    private fun restoreAndResumeTracking() {
+        startForeground(
+            TrackingNotificationManager.NOTIFICATION_ID,
+            notificationManager.buildActiveNotification("0m", "0.0 km")
+        )
+
+        serviceScope.launch {
+            when (val outcome = TrackingSessionRestorer(trackingDao).restore()) {
+                is RestoreOutcome.NoActiveSession -> {
+                    Log.i(TAG, "No active tracking session found on restore; stopping service.")
+                    withContext(Dispatchers.Main) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
+                is RestoreOutcome.Restored -> {
+                    activeSessionId = outcome.session.sessionId
+                    isPaused = false
+                    locationFilter.reset()
+                    outcome.latestPoint?.let { point ->
+                        locationFilter.seedLastFix(
+                            LocationFix(
+                                latitude = point.latitude,
+                                longitude = point.longitude,
+                                accuracyM = point.accuracyM,
+                                speedMps = null,
+                                elapsedRealtimeNanos = 0L,
+                                timestampUtc = point.timestampUtc
+                            )
+                        )
+                    }
+                    updateActiveNotification(outcome.session)
+
+                    withContext(Dispatchers.Main) {
+                        registerProvidersReceiverIfNeeded()
+                        requestLocationUpdates(locationFilter.currentSpeedBand)
+                        checkGpsState()
+                        scheduleMidnightAutoStop()
+                    }
+                    Log.i(TAG, "Restored active tracking session ${outcome.session.sessionId}")
+                }
+            }
+        }
+    }
+
+    private fun registerProvidersReceiverIfNeeded() {
         if (!isReceiverRegistered) {
             registerReceiver(
                 providersChangedReceiver,
@@ -145,11 +188,18 @@ class LocationTrackerService : Service() {
             )
             isReceiverRegistered = true
         }
+    }
 
-        // Request Location Updates (every 30s, min distance 12m)
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 30000L)
-            .setMinUpdateDistanceMeters(12f)
-            .setMinUpdateIntervalMillis(15000L)
+    @SuppressLint("MissingPermission")
+    private fun requestLocationUpdates(speedBand: SpeedBand) {
+        val (intervalMs, minIntervalMs) = when (speedBand) {
+            SpeedBand.FAST -> FAST_INTERVAL_MS to FAST_MIN_INTERVAL_MS
+            SpeedBand.STATIONARY_OR_SLOW -> SLOW_INTERVAL_MS to SLOW_MIN_INTERVAL_MS
+        }
+
+        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
+            .setMinUpdateDistanceMeters(LocationFilter.MIN_MOVE_DISTANCE_M)
+            .setMinUpdateIntervalMillis(minIntervalMs)
             .build()
 
         try {
@@ -161,18 +211,14 @@ class LocationTrackerService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to request location updates", e)
         }
-
-        checkGpsState()
-        scheduleMidnightAutoStop()
     }
 
     private fun checkGpsState() {
         val locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val isGpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
-                locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
 
         if (!isGpsEnabled && !isPaused) {
-            // Location was turned OFF!
             isPaused = true
             serviceScope.launch {
                 activeSessionId?.let { sId ->
@@ -182,24 +228,9 @@ class LocationTrackerService : Service() {
                     }
                 }
             }
-            // Trigger Heads-Up sound/vibration alert banner
             notificationManager.notifyPaused()
         } else if (isGpsEnabled && isPaused) {
-            // Location was turned back ON!
-            resumeTracking()
-        }
-    }
-
-    private fun resumeTracking() {
-        isPaused = false
-        serviceScope.launch {
-            activeSessionId?.let { sId ->
-                val session = trackingDao.getSession(sId)
-                if (session != null) {
-                    trackingDao.updateSession(session.copy(status = "ACTIVE"))
-                    updateActiveNotification(session)
-                }
-            }
+            restoreAndResumeTracking()
         }
     }
 
@@ -207,57 +238,47 @@ class LocationTrackerService : Service() {
         val sId = activeSessionId ?: return
         if (isPaused) return
 
-        // 1. Accuracy Filter: discard fixes with poor accuracy (> 25m)
-        if (!location.hasAccuracy() || location.accuracy > 25f) {
-            Log.d(TAG, "GPS fix discarded due to poor accuracy: ${location.accuracy}m")
-            return
-        }
+        val nowMs = System.currentTimeMillis()
+        val fix = LocationFix(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            accuracyM = if (location.hasAccuracy()) location.accuracy else null,
+            speedMps = if (location.hasSpeed()) location.speed else null,
+            elapsedRealtimeNanos = location.elapsedRealtimeNanos,
+            timestampUtc = nowMs
+        )
 
-        serviceScope.launch {
-            val session = trackingDao.getSession(sId) ?: return@launch
-
-            var addedDist = 0f
-            val previous = lastLocation
-            if (previous != null) {
-                val dist = previous.distanceTo(location)
-                val timeDeltaSec = (location.time - previous.time) / 1000f
-
-                // 2. Speed / Jump Outlier Filter: reject sudden impossible speed jumps (> 33 m/s ~= 120 km/h)
-                if (timeDeltaSec > 0 && (dist / timeDeltaSec) > 33f) {
-                    Log.w(TAG, "GPS outlier rejected: moved ${dist}m in ${timeDeltaSec}s")
-                    return@launch
-                }
-
-                // 3. Stationary Jitter Deadband Filter: require movement beyond error margin (at least 12m or accuracy radius)
-                val minMoveThreshold = maxOf(location.accuracy, 12f)
-                if (dist < minMoveThreshold) {
-                    // Drifting while stationary - do not record fake distance or noisy points
-                    return@launch
-                }
-
-                addedDist = dist
+        when (val decision = locationFilter.evaluate(fix)) {
+            is FilterDecision.Reject -> {
+                Log.d(TAG, "GPS fix rejected (${decision.reason}): acc=${fix.accuracyM}")
             }
+            is FilterDecision.Accept -> {
+                if (decision.bandChanged) {
+                    Log.i(TAG, "Speed band changed to ${decision.speedBand}; updating LocationRequest.")
+                    requestLocationUpdates(decision.speedBand)
+                }
 
-            lastLocation = location
-            val updatedDist = session.totalDistanceM + addedDist
+                serviceScope.launch {
+                    val session = trackingDao.getSession(sId) ?: return@launch
+                    val updatedDist = session.totalDistanceM + decision.addedDistanceMeters
 
-            // Insert tracking point
-            val point = TrackingPointEntity(
-                id = UUID.randomUUID().toString(),
-                sessionId = sId,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                accuracyM = location.accuracy,
-                timestampUtc = System.currentTimeMillis(),
-                isPausedGap = false
-            )
-            trackingDao.insertPoint(point)
+                    val point = TrackingPointEntity(
+                        id = UUID.randomUUID().toString(),
+                        sessionId = sId,
+                        latitude = fix.latitude,
+                        longitude = fix.longitude,
+                        accuracyM = fix.accuracyM,
+                        timestampUtc = nowMs,
+                        isPausedGap = decision.isPausedGap
+                    )
+                    trackingDao.insertPoint(point)
 
-            // Update session total distance
-            val updatedSession = session.copy(totalDistanceM = updatedDist)
-            trackingDao.updateSession(updatedSession)
+                    val updatedSession = session.copy(totalDistanceM = updatedDist)
+                    trackingDao.updateSession(updatedSession)
 
-            updateActiveNotification(updatedSession)
+                    updateActiveNotification(updatedSession)
+                }
+            }
         }
     }
 
@@ -281,8 +302,8 @@ class LocationTrackerService : Service() {
         midnightJob?.cancel()
         midnightJob = null
         val sId = activeSessionId
+        activeSessionId = null
 
-        // Stop updates and unregister receivers
         try {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (_: Exception) {}
@@ -294,11 +315,14 @@ class LocationTrackerService : Service() {
             isReceiverRegistered = false
         }
 
-        serviceScope.launch {
+        Log.i(TAG, "Tracking session $sId finished. Filter stats: ${locationFilter.formatStatsSummary()}")
+        locationFilter.reset()
+
+        serviceScope.launch(NonCancellable) {
             if (sId != null) {
                 val session = trackingDao.getSession(sId)
                 if (session != null) {
-                    val sessionToSync = if (session.status != "COMPLETED") {
+                    val completed = if (session.status != "COMPLETED") {
                         val cs = session.copy(
                             status = "COMPLETED",
                             endTimeUtc = System.currentTimeMillis()
@@ -308,55 +332,15 @@ class LocationTrackerService : Service() {
                     } else {
                         session
                     }
-
-                    if (!sessionToSync.isSynced) {
-                        launch { syncCompletedSession(sessionToSync) }
+                    if (!completed.isSynced) {
+                        TrackingSyncWorker.enqueue(applicationContext)
                     }
                 }
             }
-        }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private suspend fun syncCompletedSession(session: TrackingSessionEntity) {
-        try {
-            val points = trackingDao.getPointsForSession(session.sessionId)
-            val stops = trackingDao.getStopsForSession(session.sessionId)
-
-            val payload = FinishTrackingRequestDto(
-                endTimeUtc = session.endTimeUtc ?: System.currentTimeMillis(),
-                totalDistanceM = session.totalDistanceM,
-                points = points.map {
-                    NetworkTrackingPointDto(
-                        id = it.id,
-                        latitude = it.latitude,
-                        longitude = it.longitude,
-                        accuracyM = it.accuracyM,
-                        recordedAtUtc = it.timestampUtc,
-                        isPausedGap = it.isPausedGap
-                    )
-                },
-                stops = stops.map {
-                    NetworkTrackingStopDto(
-                        id = it.id,
-                        latitude = it.latitude,
-                        longitude = it.longitude,
-                        stopName = it.stopName,
-                        arrivedAtUtc = it.arrivedAtUtc
-                    )
-                }
-            )
-
-            val response = apiService.finishTrackingSession(session.sessionId, payload)
-            if (response.isSuccessful) {
-                trackingDao.updateSession(session.copy(isSynced = true))
-                Log.i(TAG, "Successfully synced tracking session ${session.sessionId}")
-            } else {
-                Log.w(TAG, "Sync returned ${response.code()}: ${response.message()}")
+            withContext(Dispatchers.Main) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to sync tracking session to server", e)
         }
     }
 
@@ -367,6 +351,7 @@ class LocationTrackerService : Service() {
             try {
                 unregisterReceiver(providersChangedReceiver)
             } catch (_: Exception) {}
+            isReceiverRegistered = false
         }
     }
 
@@ -374,6 +359,11 @@ class LocationTrackerService : Service() {
 
     companion object {
         private const val TAG = "LocationTrackerService"
+        private const val FAST_INTERVAL_MS = 5_000L
+        private const val FAST_MIN_INTERVAL_MS = 3_000L
+        private const val SLOW_INTERVAL_MS = 20_000L
+        private const val SLOW_MIN_INTERVAL_MS = 15_000L
+
         const val ACTION_START = "com.company.attendance.action.START_TRACKING"
         const val ACTION_RESUME = "com.company.attendance.action.RESUME_TRACKING"
         const val ACTION_STOP = "com.company.attendance.action.STOP_TRACKING"
@@ -395,7 +385,11 @@ class LocationTrackerService : Service() {
             val intent = Intent(context, LocationTrackerService::class.java).apply {
                 action = ACTION_RESUME
             }
-            context.startService(intent)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
         }
 
         fun stopTracking(context: Context) {

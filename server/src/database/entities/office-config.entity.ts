@@ -100,7 +100,10 @@ export class OfficeConfigEntity {
   })
   matchThreshold: number;
 
-  @Column({ name: 'is_active', type: 'boolean', default: true })
+  @Column({ name: 'required_manpower', type: 'int', nullable: true })
+  requiredManpower?: number | null;
+
+  @Column({ name: 'is_active', default: true })
   isActive: boolean;
 
   @UpdateDateColumn({ name: 'updated_at' })

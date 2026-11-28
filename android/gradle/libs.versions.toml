@@ -17,6 +17,7 @@ kotlinxSerialization = "1.6.3"
 workManager = "2.9.0"
 cameraX = "1.4.1"
 playServicesLocation = "21.2.0"
+osmdroid = "6.1.18"
 onnxruntime = "1.22.0"
 securityCrypto = "1.1.0-alpha06"
 datastore = "1.0.0"
@@ -74,6 +75,9 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 
 # Google Play Services Location
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
+
+# OpenStreetMap (osmdroid)
+osmdroid-android = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
 
 # ONNX Runtime (arm64-v8a)
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }

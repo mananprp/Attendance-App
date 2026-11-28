@@ -34,6 +34,15 @@ data class AppConfigEntity(
     @ColumnInfo(name = "assigned_sites_json")
     val assignedSitesJson: String = "[]",
 
+    @ColumnInfo(name = "min_frames_passing")
+    val minFramesPassing: Int = 2,
+
+    @ColumnInfo(name = "max_failed_attempts")
+    val maxFailedAttempts: Int = 3,
+
+    @ColumnInfo(name = "cooldown_seconds")
+    val cooldownSeconds: Int = 60,
+
     @ColumnInfo(name = "last_fetched_at")
     val lastFetchedAt: Long = System.currentTimeMillis()
 )

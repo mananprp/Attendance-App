@@ -30,6 +30,7 @@ import com.company.attendance.core.interfaces.SyncScheduler
 import com.company.attendance.core.util.ImageStorageUtils
 import com.company.attendance.face.reference.FaceReferenceManager
 import com.company.attendance.feature.punch.capture.CameraCaptureUtils
+import com.company.attendance.feature.tracking.repository.TrackingRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.OkHttpClient
 import java.time.Instant
@@ -49,7 +50,8 @@ class LoginViewModel @Inject constructor(
     private val remoteConfigRepository: RemoteConfigRepository,
     private val punchRepository: PunchRepository,
     private val locationMonitor: com.company.attendance.core.location.LocationMonitor? = null,
-    private val syncScheduler: SyncScheduler? = null
+    private val syncScheduler: SyncScheduler? = null,
+    private val trackingRepository: TrackingRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -175,6 +177,8 @@ class LoginViewModel @Inject constructor(
                         // User has photo -> pull initial history & profile photo embedding from server
                         fetchAndCacheMonthlyHistory(userDto.userId)
                         fetchAndCacheProfilePhotoAndEmbedding(userDto.userId)
+                        trackingRepository?.syncDownCompletedSessions()
+                        trackingRepository?.scheduleRetrySync()
                         _uiState.update { it.copy(isLoading = false) }
                         _navigationEvent.emit(LoginNavigationEvent.NavigateToHome)
                     } else {

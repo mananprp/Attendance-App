@@ -39,6 +39,7 @@ class OnboardingViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
 
     private val faceVerifier: FaceVerifier = mockk()
+    private val faceReferenceManager: com.company.attendance.face.reference.FaceReferenceManager = mockk(relaxed = true)
     private val apiService: AttendanceApiService = mockk()
     private val tokenStorage: TokenStorage = mockk(relaxed = true)
     private val userLocalDao: UserLocalDao = mockk(relaxed = true)
@@ -54,6 +55,7 @@ class OnboardingViewModelTest {
         viewModel = OnboardingViewModel(
             context = context,
             faceVerifier = faceVerifier,
+            faceReferenceManager = faceReferenceManager,
             apiService = apiService,
             tokenStorage = tokenStorage,
             userLocalDao = userLocalDao
@@ -156,6 +158,13 @@ class OnboardingViewModelTest {
             photoChangeUsed = false
         )
         coEvery { apiService.uploadPhotoV1(any()) } returns Response.success(uploadResponse)
+        coEvery { faceReferenceManager.ensureReference("EMP1001", force = true) } returns com.company.attendance.face.reference.ReferenceResult.Success(
+            bitmap = mockBitmap,
+            embedding = dummyEmbedding,
+            embeddingBytes = byteArrayOf(1, 2),
+            photoVersion = 1,
+            photoHash = "hash123"
+        )
 
         viewModel.onPhotoCaptured(mockBitmap)
         advanceUntilIdle()
@@ -168,12 +177,8 @@ class OnboardingViewModelTest {
         assertEquals(1, viewModel.uiState.value.activePhotoVersion)
         assertEquals(OnboardingStep.LOCATION_PERMISSION, viewModel.uiState.value.currentStep)
 
-        verify { tokenStorage.updateHasPhoto(true, 1, any()) }
+        coVerify { faceReferenceManager.ensureReference("EMP1001", force = true) }
         verify { tokenStorage.updatePhotoChangeUsed(false) }
-
-        val embeddingSlot = slot<ByteArray>()
-        coVerify { userLocalDao.updateReferenceEmbeddingAndProof("EMP1001", capture(embeddingSlot), "EMP1001", 1, any(), any()) }
-        assertTrue(embeddingSlot.captured.isNotEmpty())
     }
 
     @Test

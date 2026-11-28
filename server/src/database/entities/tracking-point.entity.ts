@@ -51,7 +51,7 @@ export class TrackingPointEntity {
   @Column({ name: 'recorded_at_utc', type: 'datetime' })
   recordedAtUtc: Date;
 
-  @Column({ name: 'is_paused_gap', type: 'boolean', default: false })
+  @Column({ name: 'is_paused_gap', default: false })
   isPausedGap: boolean;
 
   @ManyToOne(() => TrackingSessionEntity, (session) => session.points, {

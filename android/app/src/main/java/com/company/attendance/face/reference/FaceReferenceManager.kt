@@ -11,6 +11,7 @@ import com.company.attendance.core.network.BackendConfig
 import com.company.attendance.core.network.NetworkHelper
 import com.company.attendance.core.storage.TokenStorage
 import com.company.attendance.core.util.ImageStorageUtils
+import com.company.attendance.face.util.MathUtils
 import com.company.attendance.feature.punch.capture.CameraCaptureUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -38,12 +39,19 @@ sealed interface ReferenceResult {
     sealed interface Failure : ReferenceResult {
         data object NoPhoto : Failure
         data object SessionChanged : Failure
+        data object MissingOwner : Failure
         data class OwnerMismatch(val expected: String, val actual: String) : Failure
         data class HashMismatch(val expected: String, val actual: String) : Failure
         data class ExtractFailed(val reason: String) : Failure
         data class NetworkError(val message: String) : Failure
         data object Offline : Failure
     }
+}
+
+sealed interface EmbeddingVerificationResult {
+    data object Verified : EmbeddingVerificationResult
+    data object Mismatch : EmbeddingVerificationResult
+    data class Unverifiable(val reason: String) : EmbeddingVerificationResult
 }
 
 @Singleton
@@ -57,6 +65,7 @@ class FaceReferenceManager @Inject constructor(
 ) {
     private val userMutex = Mutex()
     private val activeCalls = Collections.synchronizedSet(mutableSetOf<Call>())
+    private val verifiedEmbeddingCache = Collections.synchronizedSet(mutableSetOf<Triple<String, String, String>>())
 
     fun cancelAll() {
         synchronized(activeCalls) {
@@ -67,6 +76,7 @@ class FaceReferenceManager @Inject constructor(
             }
             activeCalls.clear()
         }
+        verifiedEmbeddingCache.clear()
     }
 
     suspend fun clearLocalReference(userId: String) = withContext(Dispatchers.IO) {
@@ -77,16 +87,72 @@ class FaceReferenceManager @Inject constructor(
             }
             userLocalDao.clearReference(userId)
             tokenStorage.updateHasPhoto(false, null, null)
+            synchronized(verifiedEmbeddingCache) {
+                verifiedEmbeddingCache.removeAll { it.second == userId }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clear local reference for $userId", e)
         }
     }
 
+    suspend fun verifyEmbeddingMatchesPhoto(userId: String): EmbeddingVerificationResult = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext EmbeddingVerificationResult.Unverifiable("Blank userId")
+
+        val sessionId = tokenStorage.getSessionId()
+            ?: return@withContext EmbeddingVerificationResult.Unverifiable("No active session")
+        val userEntity = userLocalDao.getUserDirect(userId)
+            ?: return@withContext EmbeddingVerificationResult.Unverifiable("User not found in local db")
+        val photoHash = userEntity.photoHash
+            ?: return@withContext EmbeddingVerificationResult.Unverifiable("No photo hash in local db")
+        val cacheKey = Triple(sessionId, userId, photoHash)
+
+        if (verifiedEmbeddingCache.contains(cacheKey)) {
+            return@withContext EmbeddingVerificationResult.Verified
+        }
+
+        if (!validateLocalReference(userId)) {
+            return@withContext EmbeddingVerificationResult.Unverifiable("validateLocalReference failed")
+        }
+
+        val photoFile = File(context.filesDir, "profile_${userId}.jpg")
+        if (!photoFile.exists()) {
+            return@withContext EmbeddingVerificationResult.Unverifiable("Profile photo file missing")
+        }
+        val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: run {
+            return@withContext EmbeddingVerificationResult.Unverifiable("Failed to decode profile photo file")
+        }
+
+        val extractResult = faceVerifier.extractReferenceEmbedding(bitmap)
+        val extractedFloats = extractResult.getOrElse { throwable ->
+            return@withContext EmbeddingVerificationResult.Unverifiable(throwable.message ?: "Failed to extract reference embedding")
+        }
+
+        val storedBytes = userEntity.referenceEmbedding
+            ?: return@withContext EmbeddingVerificationResult.Unverifiable("No stored reference embedding in local db")
+        val storedFloats = CameraCaptureUtils.byteArrayToFloatArray(storedBytes)
+        val similarity = MathUtils.cosineSimilarity(extractedFloats, storedFloats)
+
+        if (similarity < 0.99f) {
+            Log.e(TAG, "Embedding does not match saved photo for $userId (similarity=$similarity < 0.99). Clearing local reference.")
+            clearLocalReference(userId)
+            return@withContext EmbeddingVerificationResult.Mismatch
+        }
+
+        verifiedEmbeddingCache.add(cacheKey)
+        EmbeddingVerificationResult.Verified
+    }
+
     suspend fun syncPhotoReferenceState(userId: String): Boolean = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext false
         try {
-            val response = apiService.getActivePhoto()
-            if (response.code() == 404 || response.code() == 400) {
+            val token = tokenStorage.getToken()
+            val response = if (!token.isNullOrBlank()) {
+                apiService.getActivePhotoWithToken("Bearer $token")
+            } else {
+                apiService.getActivePhoto()
+            }
+
+            if (response.code() == 404) {
                 // Photo was reset on server! Clear local cache immediately
                 clearLocalReference(userId)
                 return@withContext false
@@ -94,12 +160,24 @@ class FaceReferenceManager @Inject constructor(
                 val serverPhoto = response.body()!!
                 val userEntity = userLocalDao.getUserDirect(userId)
                 val photoFile = File(context.filesDir, "profile_${userId}.jpg")
-                if (!photoFile.exists() || userEntity?.photoHash != serverPhoto.hash || userEntity?.photoVersion != serverPhoto.version) {
-                    // Photo changed on server or missing locally! Re-download
-                    ensureReference(userId)
+                val localHash = computeFileSha256Hex(photoFile)
+                val needsRefresh = !photoFile.exists() ||
+                    userEntity?.photoHash != serverPhoto.hash ||
+                    userEntity?.photoVersion != serverPhoto.version ||
+                    localHash != serverPhoto.hash
+
+                if (needsRefresh) {
+                    val refreshResult = ensureReference(userId, force = true)
+                    if (refreshResult is ReferenceResult.Success) {
+                        tokenStorage.updateHasPhoto(true, serverPhoto.version, serverPhoto.hash)
+                        return@withContext true
+                    } else {
+                        return@withContext validateLocalReference(userId)
+                    }
+                } else {
+                    tokenStorage.updateHasPhoto(true, serverPhoto.version, serverPhoto.hash)
+                    return@withContext true
                 }
-                tokenStorage.updateHasPhoto(true, serverPhoto.version, serverPhoto.hash)
-                return@withContext true
             }
             validateLocalReference(userId)
         } catch (e: Exception) {
@@ -138,12 +216,12 @@ class FaceReferenceManager @Inject constructor(
         true
     }
 
-    suspend fun ensureReference(expectedUserId: String): ReferenceResult = userMutex.withLock {
+    suspend fun ensureReference(expectedUserId: String, force: Boolean = false): ReferenceResult = userMutex.withLock {
         withContext(Dispatchers.IO) {
             if (expectedUserId.isBlank()) return@withContext ReferenceResult.Failure.SessionChanged
 
-            // Check if already valid locally
-            if (validateLocalReference(expectedUserId)) {
+            // Check if already valid locally (unless forced)
+            if (!force && validateLocalReference(expectedUserId)) {
                 val userEntity = userLocalDao.getUserDirect(expectedUserId)
                 val photoBmp = ImageStorageUtils.loadProfilePhoto(context, expectedUserId)
                 if (userEntity != null && userEntity.referenceEmbedding != null && photoBmp != null) {
@@ -165,9 +243,9 @@ class FaceReferenceManager @Inject constructor(
                 return@withContext ReferenceResult.Failure.SessionChanged
             }
 
-            // 2. Fetch photo metadata from server
+            // 2. Fetch photo metadata from server pinned to captured token
             val metadataResult = try {
-                val response = apiService.getActivePhoto()
+                val response = apiService.getActivePhotoWithToken("Bearer $capturedToken")
                 NetworkHelper.parseResponse(response)
             } catch (e: Exception) {
                 return@withContext ReferenceResult.Failure.NetworkError(e.message ?: "Failed to fetch photo metadata")
@@ -180,9 +258,13 @@ class FaceReferenceManager @Inject constructor(
                 return@withContext ReferenceResult.Failure.NetworkError(err.message ?: "Photo metadata fetch error")
             }
 
-            // 3. Server proof validation
+            // 3. Server proof validation (Fail closed)
             val returnedUserId = photoDto.userId
-            if (!returnedUserId.isNullOrBlank() && !returnedUserId.equals(expectedUserId, ignoreCase = true)) {
+            if (returnedUserId.isNullOrBlank()) {
+                Log.e(TAG, "Server photo metadata for $expectedUserId is missing userId")
+                return@withContext ReferenceResult.Failure.MissingOwner
+            }
+            if (!returnedUserId.equals(expectedUserId, ignoreCase = true)) {
                 Log.e(TAG, "Owner mismatch! Expected $expectedUserId but server returned photo for $returnedUserId")
                 return@withContext ReferenceResult.Failure.OwnerMismatch(expected = expectedUserId, actual = returnedUserId)
             }
@@ -249,8 +331,8 @@ class FaceReferenceManager @Inject constructor(
                 return@withContext ReferenceResult.Failure.SessionChanged
             }
 
-            // Write photo file and database proof together
-            ImageStorageUtils.saveProfilePhoto(context, expectedUserId, bitmap)
+            // 8. Write exact photo bytes and database proof together
+            ImageStorageUtils.saveProfilePhotoBytes(context, expectedUserId, photoBytes)
             userLocalDao.updateReferenceEmbeddingAndProof(
                 userId = expectedUserId,
                 embedding = embeddingBytes,

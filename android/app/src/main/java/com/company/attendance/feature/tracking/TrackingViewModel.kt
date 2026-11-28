@@ -57,6 +57,7 @@ class TrackingViewModel @Inject constructor(
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     init {
+        trackingRepository.scheduleRetrySync()
         viewModelScope.launch {
             trackingRepository.observeActiveSession().collect { session ->
                 _activeSession.value = session
@@ -93,8 +94,11 @@ class TrackingViewModel @Inject constructor(
                 if (summary != null) {
                     _completedTripSummary.value = summary
                     val syncResult = trackingRepository.syncSession(summary.sessionId)
-                    if (syncResult.isFailure) {
+                    if (syncResult.isSuccess) {
+                        _completedTripSummary.value = summary.copy(isSynced = true)
+                    } else {
                         _syncFailedSessionId.value = summary.sessionId
+                        trackingRepository.scheduleRetrySync()
                     }
                 }
             } finally {
@@ -110,6 +114,11 @@ class TrackingViewModel @Inject constructor(
                 val syncResult = trackingRepository.syncSession(sessionId)
                 if (syncResult.isSuccess) {
                     _syncFailedSessionId.value = null
+                    _completedTripSummary.value = _completedTripSummary.value?.let { current ->
+                        if (current.sessionId == sessionId) current.copy(isSynced = true) else current
+                    }
+                } else {
+                    trackingRepository.scheduleRetrySync()
                 }
             } finally {
                 _isSyncing.value = false

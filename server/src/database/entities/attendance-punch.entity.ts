@@ -118,8 +118,39 @@ export class AttendancePunchEntity {
   })
   matchScore: number;
 
+  @Column({
+    name: 'match_score_raw',
+    type: 'decimal',
+    precision: 5,
+    scale: 4,
+    nullable: true,
+    transformer: {
+      to: (value: number | null) => value,
+      from: (value: string | number | null) => (value != null ? parseFloat(value as string) : null),
+    },
+  })
+  matchScoreRaw: number | null;
+
   @Column({ name: 'image_path', type: 'varchar', length: 512, nullable: true })
   imagePath: string | null;
+
+  @Column({ name: 'frame_scores', type: 'varchar', length: 256, nullable: true })
+  frameScores: string | null;
+
+  @Column({ name: 'app_version', type: 'varchar', length: 32, nullable: true })
+  appVersion: string | null;
+
+  @Column({ name: 'ref_user_id', type: 'varchar', length: 64, nullable: true })
+  refUserId: string | null;
+
+  @Column({ name: 'ref_photo_hash', type: 'varchar', length: 128, nullable: true })
+  refPhotoHash: string | null;
+
+  @Column({ name: 'ref_photo_version', type: 'int', nullable: true })
+  refPhotoVersion: number | null;
+
+  @Column({ name: 'review_flags', type: 'varchar', length: 256, nullable: true })
+  reviewFlags: string | null;
 
   @Column({ name: 'sync_batch_id', type: 'varchar', length: 36, nullable: true })
   syncBatchId: string | null;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
-import { AdminDailyAttendance, AdminSite, AdminUser } from '../types';
+import { AdminDailyAttendance, AdminSite, AdminUser, AuthSession } from '../types';
 import {
   Download,
   Filter,
@@ -15,13 +15,15 @@ import {
   ExternalLink,
   User,
   RotateCcw,
+  Shield,
 } from 'lucide-react';
 
 interface PunchesViewProps {
   sites: AdminSite[];
+  session?: AuthSession;
 }
 
-export const PunchesView: React.FC<PunchesViewProps> = ({ sites }) => {
+export const PunchesView: React.FC<PunchesViewProps> = ({ sites, session }) => {
   const [attendance, setAttendance] = useState<AdminDailyAttendance[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -152,6 +154,28 @@ export const PunchesView: React.FC<PunchesViewProps> = ({ sites }) => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      {/* Supervisor Scope Notice */}
+      {session?.user.role === 'SUPERVISOR' && (
+        <div
+          style={{
+            padding: '12px 18px',
+            borderRadius: 'var(--radius)',
+            background: 'var(--primary-light)',
+            color: 'var(--primary)',
+            border: '1px solid #bfdbfe',
+            fontSize: '0.88rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <Shield size={18} />
+          <span>
+            <strong>Supervisor Scope:</strong> Showing attendance records only for employees in sites assigned to or managed by you ({sites.map((s) => s.name).join(', ') || 'No assigned sites'}).
+          </span>
+        </div>
+      )}
+
       {/* Overview Metric Cards */}
       <div className="stats-grid">
         <div className="stat-card">

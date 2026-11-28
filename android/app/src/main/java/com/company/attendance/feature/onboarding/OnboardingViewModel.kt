@@ -31,6 +31,7 @@ import javax.inject.Inject
 class OnboardingViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val faceVerifier: FaceVerifier,
+    private val faceReferenceManager: FaceReferenceManager,
     private val apiService: AttendanceApiService,
     private val tokenStorage: TokenStorage,
     private val userLocalDao: UserLocalDao
@@ -116,22 +117,11 @@ class OnboardingViewModel @Inject constructor(
 
                 parseResult.onSuccess { uploadDto ->
                     val userId = tokenStorage.getUserId() ?: ""
-                    val embeddingBytes = EmbeddingUtils.floatArrayToByteArray(embedding)
-                    val photoHash = uploadDto.hash ?: FaceReferenceManager.computeSha256Hex(ImageUtils.bitmapToJpegBytes(bitmap))
-
                     if (userId.isNotBlank()) {
-                        userLocalDao.updateReferenceEmbeddingAndProof(
-                            userId = userId,
-                            embedding = embeddingBytes,
-                            ownerUserId = userId,
-                            photoVersion = uploadDto.version,
-                            photoHash = photoHash
-                        )
                         userLocalDao.updatePhotoChangeUsed(userId, uploadDto.photoChangeUsed)
-                        ImageStorageUtils.saveProfilePhoto(context, userId, bitmap)
+                        faceReferenceManager.ensureReference(userId, force = true)
                     }
 
-                    tokenStorage.updateHasPhoto(hasPhoto = true, version = uploadDto.version, hash = photoHash)
                     tokenStorage.updatePhotoChangeUsed(uploadDto.photoChangeUsed)
 
                     _uiState.update {

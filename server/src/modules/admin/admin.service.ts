@@ -22,6 +22,8 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { AdminPunchDto } from './dto/admin-punch.dto';
 import { AdminPunchFilterDto } from './dto/admin-punch-filter.dto';
 import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
+import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
+import { AdminAuditPunchDto, AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -53,6 +55,45 @@ export class AdminService {
     return assignedCodes;
   }
 
+  private async getSiteCurrentManpowerMap(): Promise<Map<string, number>> {
+    const [activeUsers, userSites] = await Promise.all([
+      this.userRepository.find({ where: { status: UserStatus.ACTIVE } }),
+      this.userSiteRepository.find(),
+    ]);
+    const activeUserIds = new Set(activeUsers.map((u) => u.userId));
+    const siteUsers = new Map<string, Set<string>>();
+
+    for (const us of userSites) {
+      if (!activeUserIds.has(us.userId)) continue;
+      if (!siteUsers.has(us.siteCode)) {
+        siteUsers.set(us.siteCode, new Set());
+      }
+      siteUsers.get(us.siteCode)!.add(us.userId);
+    }
+
+    const counts = new Map<string, number>();
+    for (const [siteCode, users] of siteUsers.entries()) {
+      counts.set(siteCode, users.size);
+    }
+    return counts;
+  }
+
+  private toAdminSiteDto(o: OfficeConfigEntity, currentManpower: number): AdminSiteDto {
+    return {
+      office_id: o.officeId,
+      name: o.name,
+      latitude: Number(o.latitude),
+      longitude: Number(o.longitude),
+      radius_m: o.radiusM,
+      timezone: o.timezone,
+      match_threshold: Number(o.matchThreshold) || 0.38,
+      is_active: o.isActive !== false,
+      created_by: o.createdBy,
+      required_manpower: o.requiredManpower ?? null,
+      current_manpower: currentManpower,
+    };
+  }
+
   async getSites(caller?: AuthenticatedUser): Promise<AdminSiteDto[]> {
     let offices: OfficeConfigEntity[];
     const accessible = await this.getAccessibleSiteCodes(caller);
@@ -66,17 +107,8 @@ export class AdminService {
       offices = await this.officeConfigRepository.find();
     }
 
-    return offices.map((o) => ({
-      office_id: o.officeId,
-      name: o.name,
-      latitude: Number(o.latitude),
-      longitude: Number(o.longitude),
-      radius_m: o.radiusM,
-      timezone: o.timezone,
-      match_threshold: Number(o.matchThreshold) || 0.38,
-      is_active: o.isActive !== false,
-      created_by: o.createdBy,
-    }));
+    const manpowerMap = await this.getSiteCurrentManpowerMap();
+    return offices.map((o) => this.toAdminSiteDto(o, manpowerMap.get(o.officeId) ?? 0));
   }
 
   private async generateUniqueSiteCode(name: string): Promise<string> {
@@ -121,6 +153,7 @@ export class AdminService {
       syncWindows: ['16:00', '00:00'],
       syncJitterMinutes: 30,
       matchThreshold: dto.match_threshold !== undefined ? dto.match_threshold : 0.38,
+      requiredManpower: dto.required_manpower ?? null,
       createdBy: caller?.userId,
       isActive: true,
     });
@@ -136,17 +169,8 @@ export class AdminService {
       });
     }
 
-    return {
-      office_id: saved.officeId,
-      name: saved.name,
-      latitude: Number(saved.latitude),
-      longitude: Number(saved.longitude),
-      radius_m: saved.radiusM,
-      timezone: saved.timezone,
-      match_threshold: Number(saved.matchThreshold) || 0.38,
-      is_active: saved.isActive !== false,
-      created_by: saved.createdBy,
-    };
+    const manpowerMap = await this.getSiteCurrentManpowerMap();
+    return this.toAdminSiteDto(saved, manpowerMap.get(saved.officeId) ?? 0);
   }
 
   async updateSite(
@@ -190,20 +214,14 @@ export class AdminService {
     if (dto.match_threshold !== undefined) {
       site.matchThreshold = dto.match_threshold;
     }
+    if (dto.required_manpower !== undefined) {
+      site.requiredManpower = dto.required_manpower;
+    }
 
     const saved = await this.officeConfigRepository.save(site);
 
-    return {
-      office_id: saved.officeId,
-      name: saved.name,
-      latitude: Number(saved.latitude),
-      longitude: Number(saved.longitude),
-      radius_m: saved.radiusM,
-      timezone: saved.timezone,
-      match_threshold: Number(saved.matchThreshold) || 0.38,
-      is_active: saved.isActive !== false,
-      created_by: saved.createdBy,
-    };
+    const manpowerMap = await this.getSiteCurrentManpowerMap();
+    return this.toAdminSiteDto(saved, manpowerMap.get(saved.officeId) ?? 0);
   }
 
   async deactivateSite(
@@ -765,10 +783,14 @@ export class AdminService {
       .orderBy('p.punchTimeUtc', 'DESC');
 
     const accessible = await this.getAccessibleSiteCodes(caller);
+    let allUserSitesForScoping: UserSiteEntity[] = [];
     if (accessible) {
-      const allUserSites = await this.userSiteRepository.find();
+      if (filter.site_code && filter.site_code.trim() !== 'OFFICE' && filter.site_code.trim() !== 'NEW_LOCATION' && !accessible.has(filter.site_code.trim())) {
+        return [];
+      }
+      allUserSitesForScoping = await this.userSiteRepository.find();
       const inScopeUserIds = new Set(
-        allUserSites.filter((us) => accessible.has(us.siteCode)).map((us) => us.userId),
+        allUserSitesForScoping.filter((us) => accessible.has(us.siteCode)).map((us) => us.userId),
       );
       const allUsers = await this.userRepository.find();
       allUsers.forEach((u) => {
@@ -805,11 +827,17 @@ export class AdminService {
       const lat = Number(p.latitude);
       const lng = Number(p.longitude);
 
+      let resolvedSiteCode = p.user?.siteCode || 'DEFAULT_OFFICE';
+      if (accessible && !accessible.has(resolvedSiteCode)) {
+        const match = allUserSitesForScoping.find((us) => us.userId === p.userId && accessible.has(us.siteCode));
+        if (match) resolvedSiteCode = match.siteCode;
+      }
+
       return {
         punch_uuid: p.punchUuid,
         user_id: p.userId,
         user_name: p.user?.name || p.userId,
-        site_code: p.user?.siteCode || 'DEFAULT_OFFICE',
+        site_code: resolvedSiteCode,
         date_local: p.dateLocal,
         type: p.type,
         location_type: p.locationType || LocationType.OFFICE,
@@ -875,6 +903,273 @@ export class AdminService {
     return [headers.join(','), ...rows].join('\r\n');
   }
 
+  async getFlaggedPunches(date?: string, caller?: AuthenticatedUser) {
+    const qb = this.punchRepository
+      .createQueryBuilder('p')
+      .leftJoinAndSelect('p.user', 'u')
+      .where('p.reviewFlags IS NOT NULL')
+      .orderBy('p.punchTimeUtc', 'DESC');
+
+    if (date) {
+      qb.andWhere('p.dateLocal = :date', { date });
+    }
+
+    const accessible = await this.getAccessibleSiteCodes(caller);
+    if (accessible) {
+      qb.andWhere('(u.siteCode IN (:...accessible) OR p.userId = :callerId)', {
+        accessible: Array.from(accessible),
+        callerId: caller!.userId,
+      });
+    }
+
+    const punches = await qb.getMany();
+    return punches.map((p) => ({
+      punch_uuid: p.punchUuid,
+      user_id: p.userId,
+      user_name: p.user?.name || p.userId,
+      date_local: p.dateLocal,
+      type: p.type,
+      punch_time_utc: p.punchTimeUtc.toISOString(),
+      match_score: Number(p.matchScore),
+      match_score_raw: p.matchScoreRaw != null ? Number(p.matchScoreRaw) : null,
+      frame_scores: p.frameScores,
+      app_version: p.appVersion,
+      ref_user_id: p.refUserId,
+      ref_photo_hash: p.refPhotoHash,
+      ref_photo_version: p.refPhotoVersion,
+      review_flags: p.reviewFlags ? p.reviewFlags.split(',') : [],
+    }));
+  }
+
+  private buildAuditPunchesQuery(
+    filter: AdminAuditFilterDto,
+    accessible: Set<string> | null,
+    caller?: AuthenticatedUser,
+  ) {
+    const qb = this.punchRepository
+      .createQueryBuilder('p')
+      .leftJoinAndSelect('p.user', 'u')
+      .orderBy('p.punchTimeUtc', 'DESC');
+
+    if (accessible) {
+      qb.andWhere('(u.siteCode IN (:...accessible) OR p.userId = :callerId)', {
+        accessible: Array.from(accessible),
+        callerId: caller!.userId,
+      });
+    }
+
+    if (filter.from_date && filter.from_date.trim()) {
+      qb.andWhere('p.dateLocal >= :fromDate', { fromDate: filter.from_date.trim() });
+    }
+    if (filter.to_date && filter.to_date.trim()) {
+      qb.andWhere('p.dateLocal <= :toDate', { toDate: filter.to_date.trim() });
+    }
+    if (filter.user_id && filter.user_id.trim()) {
+      qb.andWhere('p.userId = :userId', { userId: filter.user_id.trim() });
+    }
+    if (filter.search && filter.search.trim()) {
+      qb.andWhere('(LOWER(p.userId) LIKE :search OR LOWER(u.name) LIKE :search)', {
+        search: `%${filter.search.trim().toLowerCase()}%`,
+      });
+    }
+    if (filter.site_code && filter.site_code.trim()) {
+      qb.andWhere('u.siteCode = :siteCode', { siteCode: filter.site_code.trim() });
+    }
+    if (filter.type && filter.type.trim()) {
+      const normalizedType = filter.type.trim().toUpperCase();
+      if (normalizedType === PunchType.IN || normalizedType === PunchType.OUT) {
+        qb.andWhere('p.type = :type', { type: normalizedType });
+      }
+    }
+    if (filter.flagged_only === true || filter.flagged_only === 'true') {
+      qb.andWhere('p.reviewFlags IS NOT NULL');
+    }
+    if (filter.min_raw !== undefined && filter.min_raw !== '' && !Number.isNaN(Number(filter.min_raw))) {
+      qb.andWhere('p.matchScoreRaw >= :minRaw', { minRaw: Number(filter.min_raw) });
+    }
+    if (filter.max_raw !== undefined && filter.max_raw !== '' && !Number.isNaN(Number(filter.max_raw))) {
+      qb.andWhere('p.matchScoreRaw <= :maxRaw', { maxRaw: Number(filter.max_raw) });
+    }
+
+    return qb;
+  }
+
+  private async enrichAuditPunches(punches: AttendancePunchEntity[]): Promise<AdminAuditPunchDto[]> {
+    if (punches.length === 0) return [];
+
+    const userIds = Array.from(new Set(punches.map((p) => p.userId)));
+    const [offices, activePhotos] = await Promise.all([
+      this.officeConfigRepository.find(),
+      this.photoRepository.find({
+        where: { userId: In(userIds), isActive: true },
+      }),
+    ]);
+
+    const thresholdBySite = new Map<string, number>();
+    for (const office of offices) {
+      const parsed = Number(office.matchThreshold);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        thresholdBySite.set(office.officeId, parsed);
+      }
+    }
+
+    const activeHashByUser = new Map<string, string>();
+    for (const photo of activePhotos) {
+      if (photo.hash) {
+        activeHashByUser.set(photo.userId, photo.hash);
+      }
+    }
+
+    return punches.map((p) => {
+      const utcDate = p.punchTimeUtc instanceof Date ? p.punchTimeUtc : new Date(p.punchTimeUtc);
+      const localTimeStr = new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        dateStyle: 'medium',
+        timeStyle: 'medium',
+      }).format(utcDate);
+
+      const userSiteCode = p.user?.siteCode || null;
+      const siteThreshold = (userSiteCode ? thresholdBySite.get(userSiteCode) : undefined) ?? 0.46;
+      const rawScore = p.matchScoreRaw != null ? Number(p.matchScoreRaw) : null;
+      const margin = rawScore != null ? Number((rawScore - siteThreshold).toFixed(4)) : null;
+
+      const refOwnerMismatch = Boolean(
+        p.refUserId &&
+          p.refUserId.trim() !== '' &&
+          p.refUserId.trim().toLowerCase() !== p.userId.trim().toLowerCase(),
+      );
+
+      const activeHash = activeHashByUser.get(p.userId) ?? null;
+      const refHashMatchesActivePhoto =
+        p.refPhotoHash && activeHash
+          ? p.refPhotoHash.trim().toLowerCase() === activeHash.trim().toLowerCase()
+          : null;
+
+      return {
+        punch_uuid: p.punchUuid,
+        user_id: p.userId,
+        user_name: p.user?.name || p.userId,
+        user_site_code: userSiteCode,
+        date_local: p.dateLocal,
+        type: p.type,
+        punch_time_utc: utcDate.toISOString(),
+        punch_time_local: localTimeStr,
+        location_type: p.locationType || LocationType.OFFICE,
+        distance_m: p.distanceM != null ? Number(p.distanceM) : null,
+        time_source: p.timeSource,
+        time_unverified: Boolean(p.timeUnverified),
+        match_score: Number(p.matchScore),
+        match_score_raw: rawScore,
+        frame_scores: p.frameScores ?? null,
+        app_version: p.appVersion ?? null,
+        ref_user_id: p.refUserId ?? null,
+        ref_photo_hash: p.refPhotoHash ?? null,
+        ref_photo_version: p.refPhotoVersion ?? null,
+        review_flags: p.reviewFlags ? p.reviewFlags.split(',') : [],
+        site_match_threshold: siteThreshold,
+        margin_over_threshold: margin,
+        ref_owner_mismatch: refOwnerMismatch,
+        ref_hash_matches_active_photo: refHashMatchesActivePhoto,
+      };
+    });
+  }
+
+  async getAuditPunches(
+    filter: AdminAuditFilterDto,
+    caller?: AuthenticatedUser,
+  ): Promise<AdminAuditPunchesResponseDto> {
+    const accessible = await this.getAccessibleSiteCodes(caller);
+    const qb = this.buildAuditPunchesQuery(filter, accessible, caller);
+
+    const rawLimit = filter.limit !== undefined ? Number(filter.limit) : 200;
+    const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 200, 1), 1000);
+    const rawOffset = filter.offset !== undefined ? Number(filter.offset) : 0;
+    const offset = Math.max(Number.isFinite(rawOffset) ? rawOffset : 0, 0);
+
+    const [punches, total] = await qb.skip(offset).take(limit).getManyAndCount();
+    const items = await this.enrichAuditPunches(punches);
+    return { total, items };
+  }
+
+  async exportAuditPunchesCsv(
+    filter: AdminAuditFilterDto,
+    caller?: AuthenticatedUser,
+  ): Promise<string> {
+    const accessible = await this.getAccessibleSiteCodes(caller);
+    const qb = this.buildAuditPunchesQuery(filter, accessible, caller);
+    const punches = await qb.getMany();
+    const items = await this.enrichAuditPunches(punches);
+
+    const headers = [
+      'Punch UUID',
+      'Employee ID',
+      'Employee Name',
+      'User Site Code',
+      'Date (Local)',
+      'Punch Type',
+      'Punch Time (UTC)',
+      'Punch Time (Local IST)',
+      'Location Type',
+      'Distance (m)',
+      'Time Source',
+      'Time Unverified',
+      'Match Score',
+      'Raw Cosine Score',
+      'Site Match Threshold',
+      'Margin Over Threshold',
+      'Frame Scores',
+      'App Version',
+      'Ref User ID',
+      'Ref Owner Mismatch',
+      'Ref Photo Hash',
+      'Ref Photo Version',
+      'Ref Hash Matches Active Photo',
+      'Review Flags',
+    ];
+
+    const escapeCsv = (val: unknown) => {
+      if (val === null || val === undefined) return '""';
+      return `"${String(val).replace(/"/g, '""')}"`;
+    };
+
+    const rows = items.map((p) =>
+      [
+        escapeCsv(p.punch_uuid),
+        escapeCsv(p.user_id),
+        escapeCsv(p.user_name),
+        escapeCsv(p.user_site_code),
+        escapeCsv(p.date_local),
+        escapeCsv(p.type),
+        escapeCsv(p.punch_time_utc),
+        escapeCsv(p.punch_time_local),
+        escapeCsv(p.location_type),
+        escapeCsv(p.distance_m),
+        escapeCsv(p.time_source),
+        escapeCsv(p.time_unverified ? 'YES' : 'NO'),
+        escapeCsv(p.match_score),
+        escapeCsv(p.match_score_raw),
+        escapeCsv(p.site_match_threshold),
+        escapeCsv(p.margin_over_threshold),
+        escapeCsv(p.frame_scores),
+        escapeCsv(p.app_version),
+        escapeCsv(p.ref_user_id),
+        escapeCsv(p.ref_owner_mismatch ? 'YES' : 'NO'),
+        escapeCsv(p.ref_photo_hash),
+        escapeCsv(p.ref_photo_version),
+        escapeCsv(
+          p.ref_hash_matches_active_photo === null
+            ? ''
+            : p.ref_hash_matches_active_photo
+              ? 'YES'
+              : 'NO',
+        ),
+        escapeCsv(p.review_flags.join(';')),
+      ].join(','),
+    );
+
+    return [headers.join(','), ...rows].join('\r\n');
+  }
+
   async getAllAttendance(filter: AdminPunchFilterDto, caller?: AuthenticatedUser): Promise<AdminDailyAttendanceDto[]> {
     const qb = this.punchRepository
       .createQueryBuilder('p')
@@ -883,10 +1178,14 @@ export class AdminService {
       .addOrderBy('p.punchTimeUtc', 'ASC');
 
     const accessible = await this.getAccessibleSiteCodes(caller);
+    let allUserSitesForScoping: UserSiteEntity[] = [];
     if (accessible) {
-      const allUserSites = await this.userSiteRepository.find();
+      if (filter.site_code && filter.site_code.trim() !== 'OFFICE' && filter.site_code.trim() !== 'NEW_LOCATION' && !accessible.has(filter.site_code.trim())) {
+        return [];
+      }
+      allUserSitesForScoping = await this.userSiteRepository.find();
       const inScopeUserIds = new Set(
-        allUserSites.filter((us) => accessible.has(us.siteCode)).map((us) => us.userId),
+        allUserSitesForScoping.filter((us) => accessible.has(us.siteCode)).map((us) => us.userId),
       );
       const allUsers = await this.userRepository.find();
       allUsers.forEach((u) => {
@@ -955,7 +1254,11 @@ export class AdminService {
       const refPunch = firstIn || lastOut || groupPunches[0];
       const userId = refPunch.userId;
       const userName = refPunch.user?.name || userId;
-      const siteCode = refPunch.user?.siteCode || 'DEFAULT_OFFICE';
+      let siteCode = refPunch.user?.siteCode || 'DEFAULT_OFFICE';
+      if (accessible && !accessible.has(siteCode)) {
+        const match = allUserSitesForScoping.find((us) => us.userId === userId && accessible.has(us.siteCode));
+        if (match) siteCode = match.siteCode;
+      }
       const dateLocal = refPunch.dateLocal;
 
       let shiftType = (refPunch as any).shiftType || 'GENERAL';
