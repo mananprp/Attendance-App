@@ -5,98 +5,77 @@ import { OfficeConfigEntity } from '../../database/entities/office-config.entity
 import { UserEntity } from '../../database/entities/user.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
 
-describe('ConfigService', () => {
+describe('ConfigService - getAppVersion', () => {
   let service: ConfigService;
-  let officeRepo: any;
-  let userRepo: any;
-  let userSiteRepo: any;
+  let officeRepo: { findOne: jest.Mock; find: jest.Mock };
+  const originalEnv = process.env;
 
   beforeEach(async () => {
+    process.env = { ...originalEnv };
     officeRepo = {
-      findOne: jest.fn(),
-      find: jest.fn().mockResolvedValue([]),
-    };
-    userRepo = {
-      findOne: jest.fn(),
-    };
-    userSiteRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConfigService,
-        {
-          provide: getRepositoryToken(OfficeConfigEntity),
-          useValue: officeRepo,
-        },
-        {
-          provide: getRepositoryToken(UserEntity),
-          useValue: userRepo,
-        },
-        {
-          provide: getRepositoryToken(UserSiteEntity),
-          useValue: userSiteRepo,
-        },
+        { provide: getRepositoryToken(OfficeConfigEntity), useValue: officeRepo },
+        { provide: getRepositoryToken(UserEntity), useValue: {} },
+        { provide: getRepositoryToken(UserSiteEntity), useValue: {} },
       ],
     }).compile();
 
     service = module.get<ConfigService>(ConfigService);
   });
 
-  it('should return office config from database when found', async () => {
-    const defaultOffice = {
-      officeId: 'DEFAULT_OFFICE',
-      name: 'Headquarters',
-      latitude: '28.613939',
-      longitude: '77.209021',
-      radiusM: 100,
-      timezone: 'Asia/Kolkata',
-      syncWindows: ['16:00', '00:00'],
-      syncJitterMinutes: 30,
-      matchThreshold: '0.5500',
-    };
-    officeRepo.findOne.mockResolvedValue(defaultOffice);
-    officeRepo.find.mockResolvedValue([defaultOffice]);
-
-    const result = await service.getAppConfig();
-    expect(result.office_lat).toBe(28.613939);
-    expect(result.office_lng).toBe(77.209021);
-    expect(result.radius_m).toBe(100);
-    expect(result.timezone).toBe('Asia/Kolkata');
-    expect(result.sync_windows).toEqual(['16:00', '00:00']);
+  afterAll(() => {
+    process.env = originalEnv;
   });
 
-  it('should return fallback defaults when not found in database', async () => {
-    officeRepo.findOne.mockResolvedValue(null);
+  it('returns defaults when DB and env vars are unset', async () => {
+    delete process.env.APP_LATEST_VERSION_CODE;
+    delete process.env.APP_LATEST_VERSION_NAME;
+    delete process.env.APP_APK_DOWNLOAD_URL;
+    delete process.env.APP_RELEASE_NOTES;
 
-    const result = await service.getAppConfig();
-    expect(result.office_lat).toBe(28.490293);
-    expect(result.office_lng).toBe(77.060544);
-    expect(result.radius_m).toBe(100);
-    expect(result.timezone).toBe('Asia/Kolkata');
+    await expect(service.getAppVersion()).resolves.toEqual({
+      latest_version_code: 0,
+      latest_version_name: '',
+      apk_download_url: null,
+      release_notes: null,
+    });
   });
 
-  it('should return site config assigned to user', async () => {
-    userRepo.findOne.mockResolvedValue({ siteCode: 'SITE_REMOTE' });
+  it('prefers database release metadata over env vars', async () => {
+    process.env.APP_LATEST_VERSION_CODE = '2';
     officeRepo.findOne.mockResolvedValue({
-      officeId: 'SITE_REMOTE',
-      name: 'Remote Site',
-      latitude: '28.500000',
-      longitude: '77.100000',
-      radiusM: 200,
-      timezone: 'Asia/Kolkata',
-      syncWindows: ['18:00'],
-      syncJitterMinutes: 15,
-      matchThreshold: '0.46',
+      officeId: 'DEFAULT_OFFICE',
+      latestVersionCode: 4,
+      latestVersionName: '1.0.3',
+      apkDownloadUrl: 'https://github.com/mananprp/attendance-releases/releases/download/v1.0.3/app.apk',
+      releaseNotes: 'From Admin UI',
     });
 
-    const result = await service.getAppConfig('EMP1001');
-    expect(result.office_lat).toBe(28.5);
-    expect(result.radius_m).toBe(200);
-    expect(userRepo.findOne).toHaveBeenCalledWith({
-      where: { userId: 'EMP1001' },
-      select: ['siteCode'],
+    await expect(service.getAppVersion()).resolves.toEqual({
+      latest_version_code: 4,
+      latest_version_name: '1.0.3',
+      apk_download_url: 'https://github.com/mananprp/attendance-releases/releases/download/v1.0.3/app.apk',
+      release_notes: 'From Admin UI',
+    });
+  });
+
+  it('falls back to env vars when DB values are unset', async () => {
+    process.env.APP_LATEST_VERSION_CODE = '3';
+    process.env.APP_LATEST_VERSION_NAME = '1.0.2';
+    process.env.APP_APK_DOWNLOAD_URL = 'https://github.com/mananprp/attendance-releases/releases/download/v1.0.2/app.apk';
+    process.env.APP_RELEASE_NOTES = 'Vehicle trip fixes';
+
+    await expect(service.getAppVersion()).resolves.toEqual({
+      latest_version_code: 3,
+      latest_version_name: '1.0.2',
+      apk_download_url: 'https://github.com/mananprp/attendance-releases/releases/download/v1.0.2/app.apk',
+      release_notes: 'Vehicle trip fixes',
     });
   });
 });

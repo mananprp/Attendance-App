@@ -144,6 +144,14 @@ data class UserMeResponseDto(
 )
 
 @Serializable
+data class AppVersionDto(
+    @SerialName("latest_version_code") val latestVersionCode: Int = 0,
+    @SerialName("latest_version_name") val latestVersionName: String = "",
+    @SerialName("apk_download_url") val apkDownloadUrl: String? = null,
+    @SerialName("release_notes") val releaseNotes: String? = null
+)
+
+@Serializable
 data class OfficeSiteDto(
     @SerialName("office_id") val officeId: String,
     @SerialName("name") val name: String,

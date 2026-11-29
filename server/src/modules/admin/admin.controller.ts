@@ -41,6 +41,7 @@ import { AdminPunchFilterDto } from './dto/admin-punch-filter.dto';
 import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
 import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
 import { AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
+import { UpdateAppVersionDto } from './dto/update-app-version.dto';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -311,5 +312,32 @@ export class AdminController {
 
     res.setHeader('Content-Type', photo.mimeType);
     res.status(200).send(photo.data);
+  }
+
+  @Get('app-version')
+  @ApiOperation({ summary: 'Get configured Android app release metadata (Admin only)' })
+  async getAppVersionConfig(@CurrentUser() user: AuthenticatedUser) {
+    if (user?.role !== UserRole.ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only administrators can manage app release settings.',
+      });
+    }
+    return this.adminService.getAppVersionConfig();
+  }
+
+  @Patch('app-version')
+  @ApiOperation({ summary: 'Update Android app release metadata (Admin only)' })
+  async updateAppVersionConfig(
+    @Body() dto: UpdateAppVersionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (user?.role !== UserRole.ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only administrators can manage app release settings.',
+      });
+    }
+    return this.adminService.updateAppVersionConfig(dto);
   }
 }

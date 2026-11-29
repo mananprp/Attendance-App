@@ -24,6 +24,7 @@ import { AdminPunchFilterDto } from './dto/admin-punch-filter.dto';
 import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
 import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
 import { AdminAuditPunchDto, AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
+import { UpdateAppVersionDto } from './dto/update-app-version.dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -1505,6 +1506,60 @@ export class AdminService {
       data: photo.imageData,
       mimeType: photo.mimeType || 'image/jpeg',
       hash: photo.hash,
+    };
+  }
+
+  async getAppVersionConfig() {
+    let office = await this.officeConfigRepository.findOne({
+      where: { officeId: 'DEFAULT_OFFICE' },
+    });
+    if (!office) {
+      const all = await this.officeConfigRepository.find({ take: 1 });
+      office = all[0] ?? null;
+    }
+
+    return {
+      latest_version_code: office?.latestVersionCode ?? 0,
+      latest_version_name: office?.latestVersionName ?? '',
+      apk_download_url: office?.apkDownloadUrl ?? null,
+      release_notes: office?.releaseNotes ?? null,
+    };
+  }
+
+  async updateAppVersionConfig(dto: UpdateAppVersionDto) {
+    let office = await this.officeConfigRepository.findOne({
+      where: { officeId: 'DEFAULT_OFFICE' },
+    });
+    if (!office) {
+      const all = await this.officeConfigRepository.find({ take: 1 });
+      office = all[0] ?? null;
+    }
+    if (!office) {
+      throw new NotFoundException({
+        code: 'OFFICE_CONFIG_NOT_FOUND',
+        message: 'No office configuration row found to store app release metadata.',
+      });
+    }
+
+    if (dto.latest_version_code !== undefined) {
+      office.latestVersionCode = dto.latest_version_code;
+    }
+    if (dto.latest_version_name !== undefined) {
+      office.latestVersionName = dto.latest_version_name.trim() || null;
+    }
+    if (dto.apk_download_url !== undefined) {
+      office.apkDownloadUrl = dto.apk_download_url?.trim() || null;
+    }
+    if (dto.release_notes !== undefined) {
+      office.releaseNotes = dto.release_notes?.trim() || null;
+    }
+
+    const saved = await this.officeConfigRepository.save(office);
+    return {
+      latest_version_code: saved.latestVersionCode ?? 0,
+      latest_version_name: saved.latestVersionName ?? '',
+      apk_download_url: saved.apkDownloadUrl ?? null,
+      release_notes: saved.releaseNotes ?? null,
     };
   }
 }

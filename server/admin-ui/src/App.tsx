@@ -59,7 +59,9 @@ export function App() {
       <main className="main-content" style={{ flex: 1 }}>
         {activeTab === 'punches' && <PunchesView sites={sites} session={session} />}
         {activeTab === 'users' && <UsersView sites={sites} />}
-        {activeTab === 'sites' && <SitesView sites={sites} onRefreshSites={loadSites} />}
+        {activeTab === 'sites' && (
+          <SitesView sites={sites} onRefreshSites={loadSites} isAdmin={session.user.role === 'ADMIN'} />
+        )}
         {activeTab === 'tracking' && <TrackingView />}
         {activeTab === 'audit' && session.user.role === 'ADMIN' && <AuditView sites={sites} />}
       </main>

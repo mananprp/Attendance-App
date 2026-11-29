@@ -167,4 +167,7 @@ interface AttendanceApiService {
     suspend fun getTrackingSessionDetails(
         @Path("id") sessionId: String
     ): Response<com.company.attendance.core.network.model.ServerTrackingSessionDetailsDto>
+
+    @GET("config/app-version")
+    suspend fun getAppVersion(): Response<com.company.attendance.core.network.model.AppVersionDto>
 }

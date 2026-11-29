@@ -91,6 +91,13 @@ export interface AdminAuditFilter {
   offset?: number;
 }
 
+export interface AppVersionConfig {
+  latest_version_code: number;
+  latest_version_name: string;
+  apk_download_url: string | null;
+  release_notes: string | null;
+}
+
 export interface AdminDailyAttendance {
   user_id: string;
   user_name: string;

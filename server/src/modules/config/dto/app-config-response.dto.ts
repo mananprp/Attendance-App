@@ -80,3 +80,23 @@ export class AppConfigResponseDto {
   })
   assigned_sites?: OfficeSiteDto[];
 }
+
+export class AppVersionResponseDto {
+  @ApiProperty({ example: 3, description: 'Latest available Android versionCode' })
+  latest_version_code: number;
+
+  @ApiProperty({ example: '1.0.2', description: 'Latest available Android versionName' })
+  latest_version_name: string;
+
+  @ApiProperty({
+    example: 'https://github.com/mananprp/attendance-app-releases/releases/download/v1.0.2/app-release.apk',
+    nullable: true,
+  })
+  apk_download_url: string | null;
+
+  @ApiProperty({
+    example: 'Fixes vehicle trip tracking & adds route map',
+    nullable: true,
+  })
+  release_notes: string | null;
+}

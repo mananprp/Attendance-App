@@ -103,6 +103,18 @@ export class OfficeConfigEntity {
   @Column({ name: 'required_manpower', type: 'int', nullable: true })
   requiredManpower?: number | null;
 
+  @Column({ name: 'latest_version_code', type: 'int', nullable: true })
+  latestVersionCode?: number | null;
+
+  @Column({ name: 'latest_version_name', type: 'varchar', length: 32, nullable: true })
+  latestVersionName?: string | null;
+
+  @Column({ name: 'apk_download_url', type: 'varchar', length: 512, nullable: true })
+  apkDownloadUrl?: string | null;
+
+  @Column({ name: 'release_notes', type: 'varchar', length: 1000, nullable: true })
+  releaseNotes?: string | null;
+
   @Column({ name: 'is_active', default: true })
   isActive: boolean;
 

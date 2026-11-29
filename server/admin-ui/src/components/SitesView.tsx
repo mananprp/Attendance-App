@@ -13,11 +13,13 @@ import {
   Power,
   AlertTriangle,
   CheckCircle,
+  Smartphone,
 } from 'lucide-react';
 
 interface SitesViewProps {
   sites: AdminSite[];
   onRefreshSites: () => Promise<void>;
+  isAdmin?: boolean;
 }
 
 function generateSiteCodePreview(name: string): string {
@@ -29,7 +31,7 @@ function generateSiteCodePreview(name: string): string {
   return 'SITE_' + (slug.length > 0 ? slug.slice(0, 45) : 'OFFICE');
 }
 
-export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) => {
+export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites, isAdmin = false }) => {
   const [loading, setLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -57,6 +59,49 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
   // Deactivate Conflict Alert State
   const [deactivateError, setDeactivateError] = useState<string | null>(null);
   const [togglingSiteId, setTogglingSiteId] = useState<string | null>(null);
+
+  // App Release Modal State (Admin-only)
+  const [showReleaseModal, setShowReleaseModal] = useState(false);
+  const [releaseVersionCode, setReleaseVersionCode] = useState('0');
+  const [releaseVersionName, setReleaseVersionName] = useState('');
+  const [releaseApkUrl, setReleaseApkUrl] = useState('');
+  const [releaseNotes, setReleaseNotes] = useState('');
+  const [savingRelease, setSavingRelease] = useState(false);
+
+  const handleOpenReleaseModal = async () => {
+    setActionError(null);
+    setShowReleaseModal(true);
+    try {
+      const cfg = await api.getAppVersionConfig();
+      setReleaseVersionCode(String(cfg.latest_version_code || 0));
+      setReleaseVersionName(cfg.latest_version_name || '');
+      setReleaseApkUrl(cfg.apk_download_url || '');
+      setReleaseNotes(cfg.release_notes || '');
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to load app release settings');
+    }
+  };
+
+  const handleSaveRelease = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSavingRelease(true);
+      setActionError(null);
+      await api.updateAppVersionConfig({
+        latest_version_code: parseInt(releaseVersionCode, 10) || 0,
+        latest_version_name: releaseVersionName.trim(),
+        apk_download_url: releaseApkUrl.trim() || null,
+        release_notes: releaseNotes.trim() || null,
+      });
+      setShowReleaseModal(false);
+      setActionSuccess('Android app release settings saved!');
+      setTimeout(() => setActionSuccess(null), 3000);
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to save app release settings');
+    } finally {
+      setSavingRelease(false);
+    }
+  };
 
   const handleRefresh = async () => {
     setLoading(true);
@@ -233,6 +278,15 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             </p>
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
+            {isAdmin && (
+              <button
+                onClick={handleOpenReleaseModal}
+                className="btn btn-secondary"
+                title="Configure in-app Android APK update prompt"
+              >
+                <Smartphone size={16} /> App Update
+              </button>
+            )}
             <button
               onClick={() => {
                 setActionError(null);
@@ -643,6 +697,91 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                   className="btn btn-primary"
                 >
                   {updating ? 'Saving Changes...' : 'Save Site Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* App Release Settings Modal */}
+      {showReleaseModal && (
+        <div className="modal-overlay">
+          <div className="modal-content">
+            <div className="modal-header">
+              <div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Android App Update Settings</h3>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Users with a lower versionCode will be prompted to update on launch
+                </span>
+              </div>
+              <button
+                onClick={() => setShowReleaseModal(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveRelease}>
+              <div className="modal-body">
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="filter-group">
+                    <label className="filter-label">Latest Version Code</label>
+                    <input
+                      type="number"
+                      className="input"
+                      min={0}
+                      value={releaseVersionCode}
+                      onChange={(e) => setReleaseVersionCode(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="filter-group">
+                    <label className="filter-label">Latest Version Name</label>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="e.g. 1.0.2"
+                      value={releaseVersionName}
+                      onChange={(e) => setReleaseVersionName(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="filter-group">
+                  <label className="filter-label">Direct APK Download URL</label>
+                  <input
+                    type="url"
+                    className="input"
+                    placeholder="https://github.com/mananprp/attendance-releases/releases/download/v1.0.2/app-release.apk"
+                    value={releaseApkUrl}
+                    onChange={(e) => setReleaseApkUrl(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-group">
+                  <label className="filter-label">Release Notes (Optional)</label>
+                  <textarea
+                    className="input"
+                    rows={3}
+                    placeholder="What's new in this release..."
+                    value={releaseNotes}
+                    onChange={(e) => setReleaseNotes(e.target.value)}
+                    style={{ resize: 'vertical' }}
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowReleaseModal(false)}
+                  className="btn btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingRelease} className="btn btn-primary">
+                  {savingRelease ? 'Saving...' : 'Save Release Settings'}
                 </button>
               </div>
             </form>

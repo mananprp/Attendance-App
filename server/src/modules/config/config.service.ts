@@ -4,7 +4,7 @@ import { Repository, In } from 'typeorm';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
 import { UserEntity } from '../../database/entities/user.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
-import { AppConfigResponseDto, OfficeSiteDto } from './dto/app-config-response.dto';
+import { AppConfigResponseDto, AppVersionResponseDto, OfficeSiteDto } from './dto/app-config-response.dto';
 
 @Injectable()
 export class ConfigService {
@@ -92,6 +92,39 @@ export class ConfigService {
       max_failed_attempts: 3,
       cooldown_seconds: 60,
       assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,
+    };
+  }
+
+  async getAppVersion(): Promise<AppVersionResponseDto> {
+    let defaultOffice = await this.officeConfigRepository.findOne({
+      where: { officeId: 'DEFAULT_OFFICE' },
+    });
+    if (!defaultOffice) {
+      const all = await this.officeConfigRepository.find({ take: 1 });
+      defaultOffice = all[0] ?? null;
+    }
+
+    const dbCode = defaultOffice?.latestVersionCode;
+    const rawEnvCode = Number(process.env.APP_LATEST_VERSION_CODE || 0);
+    const latestVersionCode =
+      dbCode != null && dbCode > 0
+        ? dbCode
+        : Number.isFinite(rawEnvCode) && rawEnvCode > 0
+          ? Math.floor(rawEnvCode)
+          : 0;
+
+    const latestVersionName =
+      (defaultOffice?.latestVersionName || process.env.APP_LATEST_VERSION_NAME || '').trim();
+    const apkDownloadUrl =
+      (defaultOffice?.apkDownloadUrl || process.env.APP_APK_DOWNLOAD_URL || '').trim() || null;
+    const releaseNotes =
+      (defaultOffice?.releaseNotes || process.env.APP_RELEASE_NOTES || '').trim() || null;
+
+    return {
+      latest_version_code: latestVersionCode,
+      latest_version_name: latestVersionName,
+      apk_download_url: apkDownloadUrl,
+      release_notes: releaseNotes,
     };
   }
 }

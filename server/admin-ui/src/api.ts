@@ -7,6 +7,7 @@ import {
   AdminFlaggedPunch,
   AdminAuditFilter,
   AdminAuditResponse,
+  AppVersionConfig,
 } from './types';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'https://attendance.pess.co.in/v1';
@@ -187,6 +188,17 @@ export const api = {
     }
     const blob = await response.blob();
     return window.URL.createObjectURL(blob);
+  },
+
+  async getAppVersionConfig(): Promise<AppVersionConfig> {
+    return request<AppVersionConfig>('/admin/app-version');
+  },
+
+  async updateAppVersionConfig(data: Partial<AppVersionConfig>): Promise<AppVersionConfig> {
+    return request<AppVersionConfig>('/admin/app-version', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
   },
 
   async downloadPunchesCsv(filter: {
