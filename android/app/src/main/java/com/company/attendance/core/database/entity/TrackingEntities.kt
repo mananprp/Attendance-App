@@ -81,5 +81,11 @@ data class TrackingStopEntity(
     val stopName: String?,
 
     @ColumnInfo(name = "arrived_at_utc")
-    val arrivedAtUtc: Long
+    val arrivedAtUtc: Long,
+
+    @ColumnInfo(name = "photo_path")
+    val photoPath: String? = null,
+
+    @ColumnInfo(name = "photo_uploaded")
+    val photoUploaded: Boolean = false
 )

@@ -58,6 +58,22 @@ export class AppConfigResponseDto {
   min_frames_passing?: number;
 
   @ApiProperty({
+    example: 0.5,
+    description: 'Minimum pairwise cosine similarity across selected live frames',
+    required: false,
+    default: 0.5,
+  })
+  min_pairwise_consistency?: number;
+
+  @ApiProperty({
+    example: 0.75,
+    description: 'Minimum lowest-frame score ratio relative to match_threshold',
+    required: false,
+    default: 0.75,
+  })
+  min_frame_floor_ratio?: number;
+
+  @ApiProperty({
     example: 3,
     description: 'Maximum consecutive failed match attempts before cooldown',
     required: false,

@@ -24,12 +24,18 @@ interface TokenStorage {
     fun getSessionId(): String?
     fun getRole(): String
     fun isAdmin(): Boolean
+    fun getPermissions(): Set<String>
+    fun hasPermission(permission: String): Boolean
+    fun isEvidenceCaptureEnabled(): Boolean
+    fun canUseTracking(): Boolean
+    fun canRoamingPunch(): Boolean
     fun getSiteCode(): String
     fun getUserSession(): UserSession?
     val sessionFlow: StateFlow<UserSession?>
 
     fun saveSession(session: UserSession)
     fun updateRole(role: String)
+    fun updateAccess(role: String, permissions: Set<String>, evidenceCaptureEnabled: Boolean)
     fun updatePhotoChangeUsed(used: Boolean)
     fun updateHasPhoto(hasPhoto: Boolean, version: Int? = null, hash: String? = null)
     fun clearSession()
@@ -77,6 +83,9 @@ class TokenStorageImpl @Inject constructor(
         val role = prefs.getString(KEY_ROLE, "EMPLOYEE") ?: "EMPLOYEE"
         val siteCode = prefs.getString(KEY_SITE_CODE, "DEFAULT_OFFICE") ?: "DEFAULT_OFFICE"
         val sessionId = prefs.getString(KEY_SESSION_ID, null)
+        val permsRaw = prefs.getString(KEY_PERMISSIONS, "") ?: ""
+        val permissions = if (permsRaw.isBlank()) emptySet() else permsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val evidenceCaptureEnabled = prefs.getBoolean(KEY_EVIDENCE_CAPTURE_ENABLED, false)
 
         return UserSession(
             userId = userId,
@@ -88,7 +97,9 @@ class TokenStorageImpl @Inject constructor(
             hasPhoto = hasPhoto,
             activePhotoVersion = version,
             activePhotoHash = hash,
-            sessionId = sessionId
+            sessionId = sessionId,
+            permissions = permissions,
+            evidenceCaptureEnabled = evidenceCaptureEnabled
         )
     }
 
@@ -112,7 +123,25 @@ class TokenStorageImpl @Inject constructor(
 
     override fun getRole(): String = prefs.getString(KEY_ROLE, "EMPLOYEE") ?: "EMPLOYEE"
 
-    override fun isAdmin(): Boolean = getRole().equals("ADMIN", ignoreCase = true)
+    override fun getPermissions(): Set<String> {
+        _sessionFlow.value?.permissions?.let { return it }
+        val raw = prefs.getString(KEY_PERMISSIONS, "") ?: ""
+        return if (raw.isBlank()) emptySet() else raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    override fun hasPermission(permission: String): Boolean {
+        return getRole().equals("SUPER_ADMIN", ignoreCase = true) || getPermissions().contains(permission)
+    }
+
+    override fun isEvidenceCaptureEnabled(): Boolean {
+        return _sessionFlow.value?.evidenceCaptureEnabled ?: prefs.getBoolean(KEY_EVIDENCE_CAPTURE_ENABLED, false)
+    }
+
+    override fun isAdmin(): Boolean = hasPermission("app.admin_panel")
+
+    override fun canUseTracking(): Boolean = hasPermission("tracking.use")
+
+    override fun canRoamingPunch(): Boolean = hasPermission("roaming.punch")
 
     override fun getSiteCode(): String = prefs.getString(KEY_SITE_CODE, "DEFAULT_OFFICE") ?: "DEFAULT_OFFICE"
 
@@ -142,6 +171,8 @@ class TokenStorageImpl @Inject constructor(
                 remove(KEY_ACTIVE_PHOTO_HASH)
             }
             putString(KEY_SESSION_ID, resolvedSessionId)
+            putString(KEY_PERMISSIONS, finalSession.permissions.joinToString(","))
+            putBoolean(KEY_EVIDENCE_CAPTURE_ENABLED, finalSession.evidenceCaptureEnabled)
             commit()
         }
     }
@@ -150,6 +181,20 @@ class TokenStorageImpl @Inject constructor(
         val normalized = role.trim().uppercase()
         prefs.edit().putString(KEY_ROLE, normalized).commit()
         _sessionFlow.value = _sessionFlow.value?.copy(role = normalized)
+    }
+
+    override fun updateAccess(role: String, permissions: Set<String>, evidenceCaptureEnabled: Boolean) {
+        val normalized = role.trim().uppercase()
+        prefs.edit()
+            .putString(KEY_ROLE, normalized)
+            .putString(KEY_PERMISSIONS, permissions.joinToString(","))
+            .putBoolean(KEY_EVIDENCE_CAPTURE_ENABLED, evidenceCaptureEnabled)
+            .commit()
+        _sessionFlow.value = _sessionFlow.value?.copy(
+            role = normalized,
+            permissions = permissions,
+            evidenceCaptureEnabled = evidenceCaptureEnabled
+        )
     }
 
     override fun updatePhotoChangeUsed(used: Boolean) {
@@ -192,5 +237,7 @@ class TokenStorageImpl @Inject constructor(
         private const val KEY_ACTIVE_PHOTO_VERSION = "auth_active_photo_version"
         private const val KEY_ACTIVE_PHOTO_HASH = "auth_active_photo_hash"
         private const val KEY_SESSION_ID = "auth_session_id"
+        private const val KEY_PERMISSIONS = "auth_permissions"
+        private const val KEY_EVIDENCE_CAPTURE_ENABLED = "auth_evidence_capture_enabled"
     }
 }

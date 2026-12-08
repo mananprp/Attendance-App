@@ -107,9 +107,15 @@ class PunchCaptureViewModelTest {
         every { punchAttemptGuard.recordFailure(any(), any(), any()) } returns com.company.attendance.face.guard.CooldownStatus(isBlocked = false)
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns testUser
         coEvery { remoteConfigRepository.getConfig() } returns testConfig
+        every { remoteConfigRepository.getMinPairwiseConsistency() } returns 0.50f
+        every { remoteConfigRepository.getMinFrameFloorRatio() } returns 0.75f
+        every { tokenStorage.isEvidenceCaptureEnabled() } returns false
         coEvery { faceVerifier.areModelsReady() } returns true
         val mockSession = mockk<com.company.attendance.face.verifier.StreamingPunchSession>(relaxed = true)
         every { faceVerifier.startStreamingSession(any()) } returns mockSession
+        coEvery { mockSession.finish(any(), any(), any(), any(), any(), any()) } coAnswers {
+            faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg(), thirdArg())
+        }
         coEvery { mockSession.finish(any(), any(), any()) } coAnswers {
             faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg(), thirdArg())
         }
@@ -128,7 +134,7 @@ class PunchCaptureViewModelTest {
         context, tokenStorage, userLocalDao, faceVerifier,
         apiService, okHttpClient,
         trustedTimeProvider, remoteConfigRepository, punchRepository,
-        faceReferenceManager, punchAttemptGuard
+        faceReferenceManager, punchAttemptGuard, mockk(relaxed = true)
     )
 
     @Test

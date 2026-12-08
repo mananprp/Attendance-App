@@ -3,6 +3,9 @@ package com.company.attendance.feature.tracking.repository
 import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Location
+import android.net.Uri
+import com.company.attendance.core.util.ImageStorageUtils
+import com.company.attendance.feature.tracking.work.StopPhotoUploadWorker
 import com.company.attendance.core.database.dao.TrackingDao
 import com.company.attendance.core.database.entity.TrackingPointEntity
 import com.company.attendance.core.database.entity.TrackingSessionEntity
@@ -12,6 +15,7 @@ import com.company.attendance.core.network.model.FinishTrackingRequestDto
 import com.company.attendance.core.network.model.NetworkTrackingPointDto
 import com.company.attendance.core.network.model.NetworkTrackingStopDto
 import com.company.attendance.core.network.model.StartTrackingRequestDto
+import com.company.attendance.core.storage.TokenStorage
 import com.company.attendance.feature.tracking.service.LocationTrackerService
 import com.company.attendance.feature.tracking.work.TrackingSyncWorker
 import com.google.android.gms.location.LocationServices
@@ -45,7 +49,8 @@ data class TrackingTripSummary(
 class TrackingRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val trackingDao: TrackingDao,
-    private val apiService: AttendanceApiService
+    private val apiService: AttendanceApiService,
+    private val tokenStorage: TokenStorage
 ) {
     private val sessionMutexes = ConcurrentHashMap<String, Mutex>()
 
@@ -67,6 +72,9 @@ class TrackingRepository @Inject constructor(
     }
 
     suspend fun startTracking(): String {
+        if (!tokenStorage.canUseTracking()) {
+            return ""
+        }
         return withContext(Dispatchers.IO) {
             val sessionId = UUID.randomUUID().toString()
             val startTime = System.currentTimeMillis()
@@ -89,7 +97,7 @@ class TrackingRepository @Inject constructor(
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun addStop(stopName: String): Boolean {
+    suspend fun addStop(stopName: String, photoUri: Uri? = null): Boolean {
         return withContext(Dispatchers.IO) {
             val session = trackingDao.getActiveSession() ?: return@withContext false
             val fusedClient = LocationServices.getFusedLocationProviderClient(context)
@@ -111,14 +119,20 @@ class TrackingRepository @Inject constructor(
 
             val lat = loc?.latitude ?: 0.0
             val lng = loc?.longitude ?: 0.0
+            val stopId = UUID.randomUUID().toString()
+            val photoFile = photoUri?.let {
+                ImageStorageUtils.compressAndStripExifForStopPhoto(context, it, stopId)
+            }
 
             val stop = TrackingStopEntity(
-                id = UUID.randomUUID().toString(),
+                id = stopId,
                 sessionId = session.sessionId,
                 latitude = lat,
                 longitude = lng,
                 stopName = stopName.ifBlank { "Site Stop" },
-                arrivedAtUtc = System.currentTimeMillis()
+                arrivedAtUtc = System.currentTimeMillis(),
+                photoPath = photoFile?.absolutePath,
+                photoUploaded = false
             )
             trackingDao.insertStop(stop)
             true
@@ -219,6 +233,9 @@ class TrackingRepository @Inject constructor(
                     }
 
                     trackingDao.updateSession(session.copy(isSynced = true))
+                    if (trackingDao.countPendingStopPhotos() > 0 && tokenStorage.canUseTracking()) {
+                        StopPhotoUploadWorker.enqueue(context)
+                    }
                     Result.success(Unit)
                 } catch (e: Exception) {
                     Result.failure(e)
@@ -228,10 +245,12 @@ class TrackingRepository @Inject constructor(
     }
 
     fun scheduleRetrySync() {
+        if (!tokenStorage.canUseTracking()) return
         TrackingSyncWorker.enqueue(context)
     }
 
     fun resumeTracking() {
+        if (!tokenStorage.canUseTracking()) return
         LocationTrackerService.resumeTracking(context)
     }
 

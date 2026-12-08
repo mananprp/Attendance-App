@@ -273,7 +273,7 @@ fun TrackerScreen(
         if (showAddStopDialog) {
             AddStopDialog(
                 onDismiss = { viewModel.dismissAddStopDialog() },
-                onConfirm = { stopName -> viewModel.confirmAddStop(stopName) }
+                onConfirm = { stopName, photoUri -> viewModel.confirmAddStop(stopName, photoUri) }
             )
         }
 

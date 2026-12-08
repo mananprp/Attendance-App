@@ -25,7 +25,9 @@ data class UserProfileDto(
     @SerialName("photo_change_used") val photoChangeUsed: Boolean,
     @SerialName("has_photo") val hasPhoto: Boolean,
     @SerialName("active_photo_version") val activePhotoVersion: Int? = null,
-    @SerialName("active_photo_hash") val activePhotoHash: String? = null
+    @SerialName("active_photo_hash") val activePhotoHash: String? = null,
+    @SerialName("permissions") val permissions: List<String> = emptyList(),
+    @SerialName("evidence_capture_enabled") val evidenceCaptureEnabled: Boolean = false
 )
 
 @Serializable
@@ -140,7 +142,9 @@ data class UserMeResponseDto(
     @SerialName("has_photo") val hasPhoto: Boolean,
     @SerialName("photo_version") val photoVersion: Int? = null,
     @SerialName("photo_hash") val photoHash: String? = null,
-    @SerialName("photo_change_used") val photoChangeUsed: Boolean = false
+    @SerialName("photo_change_used") val photoChangeUsed: Boolean = false,
+    @SerialName("permissions") val permissions: List<String> = emptyList(),
+    @SerialName("evidence_capture_enabled") val evidenceCaptureEnabled: Boolean = false
 )
 
 @Serializable
@@ -171,6 +175,8 @@ data class AppConfigResponseDto(
     @SerialName("match_threshold") val matchThreshold: Float,
     @SerialName("assigned_sites") val assignedSites: List<OfficeSiteDto>? = null,
     @SerialName("min_frames_passing") val minFramesPassing: Int? = 2,
+    @SerialName("min_pairwise_consistency") val minPairwiseConsistency: Float? = 0.50f,
+    @SerialName("min_frame_floor_ratio") val minFrameFloorRatio: Float? = 0.75f,
     @SerialName("max_failed_attempts") val maxFailedAttempts: Int? = 3,
     @SerialName("cooldown_seconds") val cooldownSeconds: Int? = 60
 )
@@ -260,4 +266,74 @@ data class ModelManifestItemDto(
 data class ModelManifestResponseDto(
     @SerialName("models") val models: List<ModelManifestItemDto>,
     @SerialName("total_size_bytes") val totalSizeBytes: Long
+)
+
+@Serializable
+data class EvidenceUploadFrameRequestDto(
+    @SerialName("frame_index") val frameIndex: Int,
+    @SerialName("size_bytes") val sizeBytes: Long,
+    @SerialName("content_type") val contentType: String = "image/jpeg"
+)
+
+@Serializable
+data class RequestPunchEvidenceUrlsDto(
+    @SerialName("frames") val frames: List<EvidenceUploadFrameRequestDto>
+)
+
+@Serializable
+data class EvidenceUploadUrlItemDto(
+    @SerialName("frame_index") val frameIndex: Int,
+    @SerialName("key") val key: String,
+    @SerialName("upload_url") val uploadUrl: String,
+    @SerialName("expires_in_seconds") val expiresInSeconds: Int = 600
+)
+
+@Serializable
+data class RequestPunchEvidenceUrlsResponseDto(
+    @SerialName("punch_id") val punchId: String,
+    @SerialName("items") val items: List<EvidenceUploadUrlItemDto>
+)
+
+@Serializable
+data class ConfirmEvidenceFrameDto(
+    @SerialName("frame_index") val frameIndex: Int,
+    @SerialName("key") val key: String,
+    @SerialName("frame_score") val frameScore: Float? = null
+)
+
+@Serializable
+data class ConfirmPunchEvidenceDto(
+    @SerialName("frames") val frames: List<ConfirmEvidenceFrameDto>
+)
+
+@Serializable
+data class ConfirmPunchEvidenceResponseDto(
+    @SerialName("punch_id") val punchId: String,
+    @SerialName("saved_count") val savedCount: Int
+)
+
+@Serializable
+data class RequestStopPhotoUrlDto(
+    @SerialName("size_bytes") val sizeBytes: Long,
+    @SerialName("content_type") val contentType: String = "image/jpeg"
+)
+
+@Serializable
+data class RequestStopPhotoUrlResponseDto(
+    @SerialName("stop_id") val stopId: String,
+    @SerialName("key") val key: String,
+    @SerialName("upload_url") val uploadUrl: String,
+    @SerialName("expires_in_seconds") val expiresInSeconds: Int = 600
+)
+
+@Serializable
+data class ConfirmStopPhotoDto(
+    @SerialName("key") val key: String
+)
+
+@Serializable
+data class ConfirmStopPhotoResponseDto(
+    @SerialName("stop_id") val stopId: String,
+    @SerialName("photo_size") val photoSize: Int,
+    @SerialName("photo_uploaded_at") val photoUploadedAt: String
 )

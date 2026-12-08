@@ -5,11 +5,13 @@ import androidx.room.RoomDatabase
 import com.company.attendance.core.database.dao.AppConfigDao
 import com.company.attendance.core.database.dao.DaySummaryDao
 import com.company.attendance.core.database.dao.PunchDao
+import com.company.attendance.core.database.dao.PunchEvidenceDao
 import com.company.attendance.core.database.dao.TrackingDao
 import com.company.attendance.core.database.dao.UserLocalDao
 import com.company.attendance.core.database.entity.AppConfigEntity
 import com.company.attendance.core.database.entity.DaySummaryEntity
 import com.company.attendance.core.database.entity.PunchEntity
+import com.company.attendance.core.database.entity.PunchEvidenceEntity
 import com.company.attendance.core.database.entity.TrackingPointEntity
 import com.company.attendance.core.database.entity.TrackingSessionEntity
 import com.company.attendance.core.database.entity.TrackingStopEntity
@@ -26,9 +28,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppConfigEntity::class,
         TrackingSessionEntity::class,
         TrackingPointEntity::class,
-        TrackingStopEntity::class
+        TrackingStopEntity::class,
+        PunchEvidenceEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun daySummaryDao(): DaySummaryDao
     abstract fun appConfigDao(): AppConfigDao
     abstract fun trackingDao(): TrackingDao
+    abstract fun punchEvidenceDao(): PunchEvidenceDao
 
     companion object {
         const val DATABASE_NAME = "attendance_app.db"
@@ -122,6 +126,29 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE app_config ADD COLUMN min_frames_passing INTEGER NOT NULL DEFAULT 2")
                 db.execSQL("ALTER TABLE app_config ADD COLUMN max_failed_attempts INTEGER NOT NULL DEFAULT 3")
                 db.execSQL("ALTER TABLE app_config ADD COLUMN cooldown_seconds INTEGER NOT NULL DEFAULT 60")
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracking_stops ADD COLUMN photo_path TEXT")
+                db.execSQL("ALTER TABLE tracking_stops ADD COLUMN photo_uploaded INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS punch_evidence (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        punch_id TEXT NOT NULL,
+                        frame_index INTEGER NOT NULL,
+                        file_path TEXT NOT NULL,
+                        frame_score REAL,
+                        uploaded INTEGER NOT NULL DEFAULT 0,
+                        created_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_punch_evidence_punch_frame ON punch_evidence(punch_id, frame_index)"
+                )
             }
         }
     }

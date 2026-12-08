@@ -17,6 +17,8 @@ interface RemoteConfigRepository {
     fun observeConfig(): Flow<AppConfig>
     suspend fun getConfig(): AppConfig
     suspend fun fetchAndCacheConfig(): Result<AppConfig>
+    fun getMinPairwiseConsistency(): Float = 0.50f
+    fun getMinFrameFloorRatio(): Float = 0.75f
 }
 
 @Singleton
@@ -26,6 +28,11 @@ class RemoteConfigRepositoryImpl @Inject constructor(
 ) : RemoteConfigRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
+    @Volatile private var cachedMinPairwiseConsistency: Float = 0.50f
+    @Volatile private var cachedMinFrameFloorRatio: Float = 0.75f
+
+    override fun getMinPairwiseConsistency(): Float = cachedMinPairwiseConsistency
+    override fun getMinFrameFloorRatio(): Float = cachedMinFrameFloorRatio
 
     override fun observeConfig(): Flow<AppConfig> {
         return appConfigDao.getConfig().map { entity ->
@@ -76,6 +83,8 @@ class RemoteConfigRepositoryImpl @Inject constructor(
                     lastFetchedAt = System.currentTimeMillis()
                 )
                 appConfigDao.insertOrUpdate(entity)
+                cachedMinPairwiseConsistency = dto.minPairwiseConsistency ?: 0.50f
+                cachedMinFrameFloorRatio = dto.minFrameFloorRatio ?: 0.75f
                 entity.toDomain()
             }
         } catch (e: Exception) {

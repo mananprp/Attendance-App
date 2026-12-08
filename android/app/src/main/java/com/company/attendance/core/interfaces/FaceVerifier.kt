@@ -2,6 +2,12 @@ package com.company.attendance.core.interfaces
 
 import android.graphics.Bitmap
 
+data class EvidenceFrameBytes(
+    val frameIndex: Int,
+    val jpegBytes: ByteArray,
+    val frameScore: Float
+)
+
 /**
  * Result returned by the face verification pipeline.
  */
@@ -14,7 +20,8 @@ sealed interface FaceVerificationResult {
         val threshold: Float,
         val alignedFaceBitmap: Bitmap,
         val embedding: FloatArray,
-        val frameScores: List<Float> = emptyList()
+        val frameScores: List<Float> = emptyList(),
+        val evidenceFrames: List<EvidenceFrameBytes> = emptyList()
     ) : FaceVerificationResult {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -102,7 +109,10 @@ interface FaceVerifier {
         frames: List<Bitmap>,
         referenceEmbedding: FloatArray,
         threshold: Float,
-        minFramesPassing: Int = 2
+        minFramesPassing: Int = 2,
+        captureEvidence: Boolean = false,
+        minPairwiseConsistency: Float = 0.50f,
+        minFrameFloorRatio: Float = 0.75f
     ): FaceVerificationResult
 
     /**

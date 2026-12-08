@@ -4,8 +4,12 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.company.attendance.core.network.AttendanceApiService
 import com.company.attendance.core.storage.TokenStorage
@@ -34,7 +38,11 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var apiService: AttendanceApiService
 
+    @Inject
+    lateinit var forcedSignOutCoordinator: com.company.attendance.core.upgrade.ForcedSignOutCoordinator
+
     private val availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    private val pendingForcedSignOutNotice = MutableStateFlow<String?>(null)
     private lateinit var updateDownloader: AppUpdateDownloader
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,24 +74,9 @@ class MainActivity : ComponentActivity() {
             upgradePrefs.edit().putBoolean("photo_cache_cleaned_v6", true).apply()
         }
 
-        // On app launch, silently check if user's role on server was promoted
-        if (!tokenStorage.getToken().isNullOrBlank()) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val currentUserId = tokenStorage.getUserId() ?: return@launch
-                    val response = apiService.getAdminUsers()
-                    if (response.isSuccessful && response.body() != null) {
-                        val users = response.body()!!
-                        val myRecord = users.find { it.userId.equals(currentUserId, ignoreCase = true) }
-                        if (myRecord != null && !myRecord.role.equals(tokenStorage.getRole(), ignoreCase = true)) {
-                            tokenStorage.updateRole(myRecord.role)
-                        }
-                    }
-                } catch (_: Exception) {
-                    // Silently ignore 403 Forbidden or offline errors (for standard employees)
-                }
-            }
-        }
+        // On app launch, silently refresh role, permissions, and evidence_capture_enabled from /users/me
+        refreshUserAccessAsync()
+        runForcedSignOutCheckAsync()
 
         val startDestination = if (tokenStorage.getToken() != null) {
             if (tokenStorage.hasPhoto()) {
@@ -97,15 +90,37 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val session by tokenStorage.sessionFlow.collectAsState()
-            val isAdmin = session?.role?.equals("ADMIN", ignoreCase = true) == true
+            val isAdmin = session?.hasPermission("app.admin_panel") == true
+            val canUseTracking = session?.hasPermission("tracking.use") == true
             val updateInfo by availableUpdate.collectAsState()
             val downloadState by updateDownloader.state.collectAsState()
+            val forcedNotice by pendingForcedSignOutNotice.collectAsState()
 
-            AttendanceAppScaffold(
-                startDestination = startDestination,
-                isAdmin = isAdmin,
-                punchCoordinator = punchCoordinator
-            )
+            androidx.compose.foundation.layout.Column(
+                modifier = androidx.compose.ui.Modifier.fillMaxSize()
+            ) {
+                if (forcedNotice != null) {
+                    androidx.compose.material3.Surface(
+                        color = com.company.attendance.design.theme.AppAccentTint,
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                    ) {
+                        androidx.compose.material3.Text(
+                            text = forcedNotice ?: "",
+                            style = com.company.attendance.design.theme.AppTypographyTokens.Caption,
+                            color = com.company.attendance.design.theme.AppAccent,
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                    AttendanceAppScaffold(
+                        startDestination = startDestination,
+                        isAdmin = isAdmin,
+                        canUseTracking = canUseTracking,
+                        punchCoordinator = punchCoordinator
+                    )
+                }
+            }
 
             updateInfo?.let { info ->
                 AppUpdateDialog(
@@ -115,6 +130,54 @@ class MainActivity : ComponentActivity() {
                     onInstallClick = { file -> updateDownloader.launchInstaller(file) },
                     onDismiss = { availableUpdate.value = null }
                 )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshUserAccessAsync()
+        runForcedSignOutCheckAsync()
+    }
+
+    private fun runForcedSignOutCheckAsync() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            when (val outcome = forcedSignOutCoordinator.evaluateOnLaunchOrResume(BuildConfig.VERSION_CODE)) {
+                is com.company.attendance.core.upgrade.ForcedSignOutOutcome.NO_ACTION -> {
+                    pendingForcedSignOutNotice.value = null
+                }
+                is com.company.attendance.core.upgrade.ForcedSignOutOutcome.PENDING_OFFLINE_OR_PARTIAL -> {
+                    pendingForcedSignOutNotice.value =
+                        "App updated: ${outcome.remainingCount} item(s) waiting to sync before re-login."
+                }
+                is com.company.attendance.core.upgrade.ForcedSignOutOutcome.SIGNED_OUT -> {
+                    pendingForcedSignOutNotice.value = null
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        val intent = android.content.Intent(this@MainActivity, MainActivity::class.java).apply {
+                            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        }
+                        startActivity(intent)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refreshUserAccessAsync() {
+        if (tokenStorage.getToken().isNullOrBlank()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val res = apiService.getCurrentUserProfile()
+                if (res.isSuccessful && res.body() != null) {
+                    val p = res.body()!!
+                    tokenStorage.updateAccess(
+                        role = p.role,
+                        permissions = p.permissions.toSet(),
+                        evidenceCaptureEnabled = p.evidenceCaptureEnabled
+                    )
+                }
+            } catch (_: Exception) {
+                // Offline or transient error: keep stored permissions
             }
         }
     }

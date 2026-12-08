@@ -2,6 +2,8 @@ package com.company.attendance.face.verifier
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
+import com.company.attendance.core.interfaces.EvidenceFrameBytes
 import com.company.attendance.core.interfaces.FaceVerificationResult
 import com.company.attendance.core.interfaces.FaceVerifier
 import com.company.attendance.face.download.ModelDownloader
@@ -115,7 +117,10 @@ class FaceVerifierImpl(
         frames: List<Bitmap>,
         referenceEmbedding: FloatArray,
         threshold: Float,
-        minFramesPassing: Int
+        minFramesPassing: Int,
+        captureEvidence: Boolean,
+        minPairwiseConsistency: Float,
+        minFrameFloorRatio: Float
     ): FaceVerificationResult = withContext(Dispatchers.Default) {
         try {
             if (!areModelsReady()) {
@@ -227,18 +232,27 @@ class FaceVerifierImpl(
             val bestRecords = frontal.sortedByDescending { it.sharpness }.take(3)
 
             val sims = mutableListOf<Float>()
+            val frameEmbeddings = mutableListOf<FloatArray>()
+            val evidenceList = mutableListOf<EvidenceFrameBytes>()
             var bestAlignedBitmap: Bitmap? = null
             var bestEmbedding: FloatArray? = null
             var bestFrameBitmap: Bitmap? = null
             var bestScore = -1f
 
             sessionManager.withSession(ModelType.RECOGNITION) { env, session ->
-                for (rec in bestRecords) {
+                for ((idx, rec) in bestRecords.withIndex()) {
                     val kps = rec.face.kps ?: continue
                     val aligned = arcFaceEmbedder.alignFace(rec.image, kps)
                     val embedding = arcFaceEmbedder.extractEmbedding(env, session, aligned)
                     val sim = MathUtils.cosineSimilarity(referenceEmbedding, embedding)
                     sims.add(sim)
+                    frameEmbeddings.add(embedding)
+
+                    if (captureEvidence) {
+                        EvidenceFrameEncoder.encodeFaceCenteredJpeg(rec.image, rec.face.bbox)?.let { bytes ->
+                            evidenceList.add(EvidenceFrameBytes(idx + 1, bytes, sim))
+                        }
+                    }
 
                     if (bestAlignedBitmap == null || sim > bestScore) {
                         bestScore = sim
@@ -253,33 +267,43 @@ class FaceVerifierImpl(
                 return@withContext FaceVerificationResult.NoFaceDetected
             }
 
-            // Evaluate stricter multi-frame matching
-            val eval = MathUtils.evaluateFrameScores(sims, threshold, minFramesPassing)
-            val rawBestScore = eval.bestScore
+            val policy = FaceMatchPolicyEvaluator.evaluate(
+                scores = sims,
+                embeddings = frameEmbeddings,
+                threshold = threshold,
+                minFramesPassing = minFramesPassing,
+                minPairwiseConsistency = minPairwiseConsistency,
+                minFrameFloorRatio = minFrameFloorRatio
+            )
+            policy.rejectReason?.let { Log.w("FaceVerifierImpl", "Match rejected: $it") }
+
+            val rawBestScore = policy.bestScore
             val calibratedScore = MathUtils.calibrateConfidence(rawBestScore)
             val calibratedThreshold = if (threshold <= 0.50f) MathUtils.calibrateConfidence(threshold) else threshold
-            val isMatch = eval.isMatch
 
-            return@withContext if (eval.isInsufficientFrames) {
-                FaceVerificationResult.InsufficientFrames(
+            return@withContext when (policy.outcome) {
+                MatchPolicyOutcome.INSUFFICIENT_FRAMES -> FaceVerificationResult.InsufficientFrames(
                     score = calibratedScore,
                     threshold = calibratedThreshold,
                     frameScores = sims.toList()
                 )
-            } else if (isMatch) {
-                FaceVerificationResult.Match(
-                    score = calibratedScore,
-                    threshold = calibratedThreshold,
-                    alignedFaceBitmap = bestAlignedBitmap!!,
-                    embedding = bestEmbedding!!,
-                    frameScores = sims.toList()
+                MatchPolicyOutcome.IDENTITY_INCONSISTENT -> FaceVerificationResult.LivenessFailed(
+                    "Face changed during capture. Please keep only your face steady in frame."
                 )
-            } else {
-                FaceVerificationResult.Mismatch(
+                MatchPolicyOutcome.FRAME_BELOW_FLOOR,
+                MatchPolicyOutcome.MISMATCH -> FaceVerificationResult.Mismatch(
                     score = calibratedScore,
                     threshold = calibratedThreshold,
                     bestFrameBitmap = bestFrameBitmap,
                     frameScores = sims.toList()
+                )
+                MatchPolicyOutcome.MATCH -> FaceVerificationResult.Match(
+                    score = calibratedScore,
+                    threshold = calibratedThreshold,
+                    alignedFaceBitmap = bestAlignedBitmap!!,
+                    embedding = bestEmbedding!!,
+                    frameScores = sims.toList(),
+                    evidenceFrames = evidenceList.toList()
                 )
             }
         } catch (e: Exception) {

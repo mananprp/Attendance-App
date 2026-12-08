@@ -75,7 +75,7 @@ class ProfileViewModel @Inject constructor(
         val hasPhoto = session?.hasPhoto ?: tokenStorage.hasPhoto()
         val photoVersion = session?.activePhotoVersion ?: tokenStorage.getActivePhotoVersion()
         val isAdmin = tokenStorage.isAdmin()
-        val isSupervisor = tokenStorage.getRole().equals("SUPERVISOR", ignoreCase = true)
+        val isSupervisor = !isAdmin && tokenStorage.hasPermission("users.manage")
         val siteCode = session?.siteCode ?: tokenStorage.getSiteCode()
 
         // Check for locally cached profile photo
@@ -97,23 +97,27 @@ class ProfileViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            // Check for server-side role promotion (e.g. Employee -> Supervisor/Admin or Supervisor -> Admin)
+            // Refresh role, permissions, and evidence capture flag from /users/me
             try {
-                val adminUsersResp = apiService.getAdminUsers()
-                if (adminUsersResp.isSuccessful && adminUsersResp.body() != null) {
-                    val myRecord = adminUsersResp.body()!!.find { it.userId.equals(userId, ignoreCase = true) }
-                    if (myRecord != null && !myRecord.role.equals(tokenStorage.getRole(), ignoreCase = true)) {
-                        tokenStorage.updateRole(myRecord.role)
-                        _uiState.update {
-                            it.copy(
-                                isAdmin = myRecord.role.equals("ADMIN", ignoreCase = true),
-                                isSupervisor = myRecord.role.equals("SUPERVISOR", ignoreCase = true)
-                            )
-                        }
+                val meResp = apiService.getCurrentUserProfile()
+                if (meResp.isSuccessful && meResp.body() != null) {
+                    val me = meResp.body()!!
+                    tokenStorage.updateAccess(
+                        role = me.role,
+                        permissions = me.permissions.toSet(),
+                        evidenceCaptureEnabled = me.evidenceCaptureEnabled
+                    )
+                    val refreshedAdmin = tokenStorage.isAdmin()
+                    val refreshedSupervisor = !refreshedAdmin && tokenStorage.hasPermission("users.manage")
+                    _uiState.update {
+                        it.copy(
+                            isAdmin = refreshedAdmin,
+                            isSupervisor = refreshedSupervisor
+                        )
                     }
                 }
             } catch (_: Exception) {
-                // Silently ignore 403 Forbidden for standard employees
+                // Offline: keep stored permissions
             }
 
             // Load direct from local database if available
@@ -375,6 +379,7 @@ class ProfileViewModel @Inject constructor(
                 trackingDao.clearAllSessions()
                 trackingDao.clearAllPoints()
                 trackingDao.clearAllStops()
+                appDatabase.punchEvidenceDao().clearAll()
             }
 
             // 3. Delete user files (punches, profile photos, caches)

@@ -170,4 +170,28 @@ interface AttendanceApiService {
 
     @GET("config/app-version")
     suspend fun getAppVersion(): Response<com.company.attendance.core.network.model.AppVersionDto>
+
+    @POST("evidence/punches/{punchId}/upload-urls")
+    suspend fun requestPunchEvidenceUploadUrls(
+        @Path("punchId") punchId: String,
+        @Body request: com.company.attendance.core.network.model.RequestPunchEvidenceUrlsDto
+    ): Response<com.company.attendance.core.network.model.RequestPunchEvidenceUrlsResponseDto>
+
+    @POST("evidence/punches/{punchId}/confirm")
+    suspend fun confirmPunchEvidence(
+        @Path("punchId") punchId: String,
+        @Body request: com.company.attendance.core.network.model.ConfirmPunchEvidenceDto
+    ): Response<com.company.attendance.core.network.model.ConfirmPunchEvidenceResponseDto>
+
+    @POST("tracking/stops/{stopId}/photo/upload-url")
+    suspend fun requestStopPhotoUploadUrl(
+        @Path("stopId") stopId: String,
+        @Body request: com.company.attendance.core.network.model.RequestStopPhotoUrlDto
+    ): Response<com.company.attendance.core.network.model.RequestStopPhotoUrlResponseDto>
+
+    @POST("tracking/stops/{stopId}/photo/confirm")
+    suspend fun confirmStopPhoto(
+        @Path("stopId") stopId: String,
+        @Body request: com.company.attendance.core.network.model.ConfirmStopPhotoDto
+    ): Response<com.company.attendance.core.network.model.ConfirmStopPhotoResponseDto>
 }

@@ -3,6 +3,7 @@ package com.company.attendance.core.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Log
 import com.company.attendance.core.network.BackendConfig
 import kotlinx.coroutines.CoroutineDispatcher
@@ -88,19 +89,83 @@ object ImageStorageUtils {
             // 1. Delete all profile photos
             deleteAllProfilePhotos(context)
 
-            // 2. Delete all punch capture frames
+            // 2. Delete all punch capture frames, stop photos, and punch evidence
             val filesDir = context.filesDir
             if (filesDir != null) {
-                val punchesDir = File(filesDir, "punches")
-                if (punchesDir.exists()) {
-                    punchesDir.deleteRecursively()
-                }
+                File(filesDir, "punches").takeIf { it.exists() }?.deleteRecursively()
+                File(filesDir, "stop_photos").takeIf { it.exists() }?.deleteRecursively()
+                File(filesDir, "punch_evidence").takeIf { it.exists() }?.deleteRecursively()
             }
 
             // 3. Delete all cached image/network files
             context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting user data: ${e.message}", e)
+        }
+    }
+
+    /**
+     * Scales a bitmap so its longest side is at most [maxLongSidePx].
+     */
+    private fun scaleBitmap(bitmap: Bitmap, maxLongSidePx: Int): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        val longSide = maxOf(w, h)
+        if (longSide <= maxLongSidePx || w <= 0 || h <= 0) return bitmap
+        val scale = maxLongSidePx.toFloat() / longSide.toFloat()
+        val newW = (w * scale).toInt().coerceAtLeast(1)
+        val newH = (h * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+    }
+
+    /**
+     * Compresses a stop photo URI to <= 1280px long side, JPEG quality 75, stripping EXIF metadata
+     * by decoding to Bitmap and re-encoding into app-private storage keyed by [stopId].
+     */
+    fun compressAndStripExifForStopPhoto(context: Context, sourceUri: Uri, stopId: String): File? {
+        return try {
+            val rawBitmap = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input)
+            } ?: return null
+
+            val scaled = scaleBitmap(rawBitmap, 1280)
+            val dir = File(context.filesDir, "stop_photos").apply { mkdirs() }
+            val outFile = File(dir, "$stopId.jpg")
+            FileOutputStream(outFile).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+                out.flush()
+            }
+            if (scaled !== rawBitmap) scaled.recycle()
+            rawBitmap.recycle()
+            outFile
+        } catch (e: Exception) {
+            Log.e(TAG, "Error compressing stop photo for $stopId: ${e.message}", e)
+            null
+        }
+    }
+
+    /**
+     * Encodes a scored punch evidence frame to <= 480px JPEG quality 80 in app-private storage.
+     */
+    fun savePunchEvidenceFrame(
+        context: Context,
+        punchId: String,
+        frameIndex: Int,
+        bitmap: Bitmap
+    ): File? {
+        return try {
+            val scaled = scaleBitmap(bitmap, 480)
+            val dir = File(context.filesDir, "punch_evidence").apply { mkdirs() }
+            val outFile = File(dir, "${punchId}_frame_${frameIndex}.jpg")
+            FileOutputStream(outFile).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                out.flush()
+            }
+            if (scaled !== bitmap) scaled.recycle()
+            outFile
+        } catch (e: Exception) {
+            Log.e(TAG, "Error saving punch evidence frame $frameIndex for $punchId: ${e.message}", e)
+            null
         }
     }
 }

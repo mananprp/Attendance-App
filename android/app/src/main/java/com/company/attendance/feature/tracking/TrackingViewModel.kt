@@ -1,5 +1,6 @@
 package com.company.attendance.feature.tracking
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.company.attendance.core.database.entity.TrackingSessionEntity
@@ -79,9 +80,9 @@ class TrackingViewModel @Inject constructor(
         _showAddStopDialog.value = false
     }
 
-    fun confirmAddStop(stopName: String) {
+    fun confirmAddStop(stopName: String, photoUri: Uri? = null) {
         viewModelScope.launch {
-            trackingRepository.addStop(stopName)
+            trackingRepository.addStop(stopName, photoUri)
             _showAddStopDialog.value = false
         }
     }

@@ -33,7 +33,9 @@ class TrackingRepositorySyncDownTest {
         context = mockk(relaxed = true)
         trackingDao = mockk(relaxed = true)
         apiService = mockk()
-        repository = TrackingRepository(context, trackingDao, apiService)
+        val tokenStorage = mockk<com.company.attendance.core.storage.TokenStorage>(relaxed = true)
+        io.mockk.every { tokenStorage.canUseTracking() } returns true
+        repository = TrackingRepository(context, trackingDao, apiService, tokenStorage)
     }
 
     @Test

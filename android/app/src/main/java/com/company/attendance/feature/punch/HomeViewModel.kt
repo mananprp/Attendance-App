@@ -137,9 +137,11 @@ class HomeViewModel @Inject constructor(
                 val profileRes = apiService.getCurrentUserProfile()
                 if (profileRes.isSuccessful && profileRes.body() != null) {
                     val p = profileRes.body()!!
-                    if (!p.role.equals(tokenStorage.getRole(), ignoreCase = true)) {
-                        tokenStorage.updateRole(p.role)
-                    }
+                    tokenStorage.updateAccess(
+                        role = p.role,
+                        permissions = p.permissions.toSet(),
+                        evidenceCaptureEnabled = p.evidenceCaptureEnabled
+                    )
                     if (p.name.isNotBlank() && p.name != tokenStorage.getDisplayName()) {
                         _uiState.update { it.copy(displayName = p.name) }
                     }

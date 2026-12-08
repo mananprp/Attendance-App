@@ -2,6 +2,8 @@ package com.company.attendance.face.verifier
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.util.Log
+import com.company.attendance.core.interfaces.EvidenceFrameBytes
 import com.company.attendance.core.interfaces.FaceVerificationResult
 import com.company.attendance.face.model.FaceDetection
 import com.company.attendance.face.model.FrameRecord
@@ -42,7 +44,13 @@ class StreamingPunchSession(
     private val frameRecords = Collections.synchronizedList(mutableListOf<FrameRecord>())
 
     // Tracks candidates eligible for ArcFace recognition (pairs of bitmap + 5 kps)
-    private data class ArcFaceCandidate(val image: Bitmap, val kps: Array<android.graphics.PointF>, val sharpness: Float, val yaw: Float)
+    private data class ArcFaceCandidate(
+        val image: Bitmap,
+        val kps: Array<android.graphics.PointF>,
+        val sharpness: Float,
+        val yaw: Float,
+        val bbox: RectF
+    )
     private val recognitionCandidates = Collections.synchronizedList(mutableListOf<ArcFaceCandidate>())
 
     private var multipleFacesCount = 0
@@ -120,7 +128,8 @@ class StreamingPunchSession(
                                     image = bitmap,
                                     kps = kps,
                                     sharpness = sharpness,
-                                    yaw = landmarks3d.yaw
+                                    yaw = landmarks3d.yaw,
+                                    bbox = RectF(currentBox)
                                 )
                             )
                         }
@@ -149,7 +158,10 @@ class StreamingPunchSession(
     suspend fun finish(
         referenceEmbedding: FloatArray,
         threshold: Float,
-        minFramesPassing: Int = 2
+        minFramesPassing: Int = 2,
+        captureEvidence: Boolean = false,
+        minPairwiseConsistency: Float = 0.50f,
+        minFrameFloorRatio: Float = 0.75f
     ): FaceVerificationResult = withContext(Dispatchers.Default) {
         frameQueue.close()
         workerJob.join()
@@ -184,6 +196,8 @@ class StreamingPunchSession(
             val bestRecords = frontal.sortedByDescending { it.sharpness }.take(3)
 
             val sims = mutableListOf<Float>()
+            val frameEmbeddings = mutableListOf<FloatArray>()
+            val evidenceList = mutableListOf<EvidenceFrameBytes>()
             var bestAlignedBitmap: Bitmap? = null
             var bestEmbedding: FloatArray? = null
             var bestFrameBitmap: Bitmap? = null
@@ -191,11 +205,18 @@ class StreamingPunchSession(
 
             sessionManager.withSession(ModelType.RECOGNITION) { env, session ->
                 StageTimer.time("ArcFace Embedding (up to 3 frames)") {
-                    for (candidate in bestRecords) {
+                    for ((idx, candidate) in bestRecords.withIndex()) {
                         val aligned = arcFaceEmbedder.alignFace(candidate.image, candidate.kps)
                         val embedding = arcFaceEmbedder.extractEmbedding(env, session, aligned)
                         val sim = MathUtils.cosineSimilarity(referenceEmbedding, embedding)
                         sims.add(sim)
+                        frameEmbeddings.add(embedding)
+
+                        if (captureEvidence) {
+                            EvidenceFrameEncoder.encodeFaceCenteredJpeg(candidate.image, candidate.bbox)?.let { bytes ->
+                                evidenceList.add(EvidenceFrameBytes(idx + 1, bytes, sim))
+                            }
+                        }
 
                         if (bestAlignedBitmap == null || sim > bestScore) {
                             bestScore = sim
@@ -211,35 +232,45 @@ class StreamingPunchSession(
                 return@withContext FaceVerificationResult.NoFaceDetected
             }
 
-            // Evaluate stricter multi-frame matching
-            val eval = MathUtils.evaluateFrameScores(sims, threshold, minFramesPassing)
-            val rawBestScore = eval.bestScore
+            val policy = FaceMatchPolicyEvaluator.evaluate(
+                scores = sims,
+                embeddings = frameEmbeddings,
+                threshold = threshold,
+                minFramesPassing = minFramesPassing,
+                minPairwiseConsistency = minPairwiseConsistency,
+                minFrameFloorRatio = minFrameFloorRatio
+            )
+            policy.rejectReason?.let { Log.w("StreamingPunchSession", "Match rejected: $it") }
+
+            val rawBestScore = policy.bestScore
             val calibratedScore = MathUtils.calibrateConfidence(rawBestScore)
             val calibratedThreshold = if (threshold <= 0.50f) MathUtils.calibrateConfidence(threshold) else threshold
-            val isMatch = eval.isMatch
 
-            StageTimer.log("Face verified in post-capture: RawScore = $rawBestScore, Calibrated = $calibratedScore, Req = $calibratedThreshold, Passing = ${eval.passingCount}/${eval.requiredPassing}, InsufficientFrames = ${eval.isInsufficientFrames}, Match = $isMatch")
+            StageTimer.log("Face verified in post-capture: Outcome=${policy.outcome}, RawScore=$rawBestScore, Calibrated=$calibratedScore, Req=$calibratedThreshold, Passing=${policy.passingCount}/${policy.requiredPassing}, MinPairwise=${policy.minPairwiseSimilarity}")
 
-            if (eval.isInsufficientFrames) {
-                FaceVerificationResult.InsufficientFrames(
+            when (policy.outcome) {
+                MatchPolicyOutcome.INSUFFICIENT_FRAMES -> FaceVerificationResult.InsufficientFrames(
                     score = calibratedScore,
                     threshold = calibratedThreshold,
                     frameScores = sims.toList()
                 )
-            } else if (isMatch) {
-                FaceVerificationResult.Match(
-                    score = calibratedScore,
-                    threshold = calibratedThreshold,
-                    alignedFaceBitmap = bestAlignedBitmap!!,
-                    embedding = bestEmbedding!!,
-                    frameScores = sims.toList()
+                MatchPolicyOutcome.IDENTITY_INCONSISTENT -> FaceVerificationResult.LivenessFailed(
+                    "Face changed during capture. Please keep only your face steady in frame."
                 )
-            } else {
-                FaceVerificationResult.Mismatch(
+                MatchPolicyOutcome.FRAME_BELOW_FLOOR,
+                MatchPolicyOutcome.MISMATCH -> FaceVerificationResult.Mismatch(
                     score = calibratedScore,
                     threshold = calibratedThreshold,
                     bestFrameBitmap = bestFrameBitmap,
                     frameScores = sims.toList()
+                )
+                MatchPolicyOutcome.MATCH -> FaceVerificationResult.Match(
+                    score = calibratedScore,
+                    threshold = calibratedThreshold,
+                    alignedFaceBitmap = bestAlignedBitmap!!,
+                    embedding = bestEmbedding!!,
+                    frameScores = sims.toList(),
+                    evidenceFrames = evidenceList.toList()
                 )
             }
         }

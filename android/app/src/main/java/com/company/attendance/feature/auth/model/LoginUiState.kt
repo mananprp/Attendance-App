@@ -11,7 +11,8 @@ data class LoginUiState(
     val userIdError: String? = null,
     val passwordError: String? = null,
     val isLoading: Boolean = false,
-    val generalError: String? = null
+    val generalError: String? = null,
+    val infoMessage: String? = null
 ) {
     val isFormValid: Boolean
         get() = userId.isNotBlank() && password.isNotBlank() && userIdError == null && passwordError == null

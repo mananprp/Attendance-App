@@ -34,6 +34,7 @@ fun AttendanceNavGraph(
     navController: NavHostController,
     modifier: Modifier = Modifier,
     startDestination: String = Screen.Login.route,
+    canUseTracking: Boolean = true,
     loginScreen: (@Composable (onLoginSuccess: () -> Unit) -> Unit)? = null,
     onboardingScreen: (@Composable (onOnboardingComplete: () -> Unit) -> Unit)? = null,
     modelDownloadScreen: (@Composable (onDownloadComplete: () -> Unit) -> Unit)? = null,
@@ -189,7 +190,16 @@ fun AttendanceNavGraph(
         }
 
         composable(Screen.Tracker.route) {
-            com.company.attendance.feature.tracker.TrackerScreen()
+            if (!canUseTracking) {
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
+            } else {
+                com.company.attendance.feature.tracker.TrackerScreen()
+            }
         }
 
         composable(Screen.ProfileSettings.route) {

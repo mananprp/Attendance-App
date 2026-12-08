@@ -101,7 +101,8 @@ fun AttendanceBottomNavBar(
     centerPunchState: CenterPunchState = CenterPunchState.PUNCH_IN,
     isCenterPunchLoading: Boolean = false,
     onCenterPunchClick: () -> Unit = { onNavigateToRoute("home") },
-    isAdmin: Boolean = false // Maintained for signature compatibility
+    isAdmin: Boolean = false, // Maintained for signature compatibility
+    canUseTracking: Boolean = true
 ) {
     val navHeight = 64.dp
     val centerButtonSize = 56.dp
@@ -154,20 +155,22 @@ fun AttendanceBottomNavBar(
                     // Center Placeholder spacing for raised punch button
                     Spacer(modifier = Modifier.weight(1.1f))
 
-                    // 3. Tracker Item
-                    NavBarItemView(
-                        item = BottomNavItem.TRACKER,
-                        isSelected = currentRoute == BottomNavItem.TRACKER.route,
-                        onClick = { onNavigateToRoute(BottomNavItem.TRACKER.route) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    // 3. Tracker Item (only when permitted via tracking.use)
+                    if (canUseTracking) {
+                        NavBarItemView(
+                            item = BottomNavItem.TRACKER,
+                            isSelected = currentRoute == BottomNavItem.TRACKER.route,
+                            onClick = { onNavigateToRoute(BottomNavItem.TRACKER.route) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
-                    // 4. Settings Item
+                    // 4. Settings Item (expands to keep center punch button centered when Tracker is hidden)
                     NavBarItemView(
                         item = BottomNavItem.SETTINGS,
                         isSelected = currentRoute == BottomNavItem.SETTINGS.route || currentRoute == "admin_panel",
                         onClick = { onNavigateToRoute(BottomNavItem.SETTINGS.route) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(if (canUseTracking) 1f else 2f)
                     )
                 }
             }

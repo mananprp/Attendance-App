@@ -72,7 +72,8 @@ class SyncSchedulerTest {
             punchRepository = punchRepository,
             apiService = apiService,
             tokenStorage = tokenStorage,
-            remoteConfigRepository = remoteConfigRepository
+            remoteConfigRepository = remoteConfigRepository,
+            punchEvidenceDao = mockk(relaxed = true)
         )
     }
 

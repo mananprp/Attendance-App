@@ -6,6 +6,7 @@ import com.company.attendance.core.database.AppDatabase
 import com.company.attendance.core.database.dao.AppConfigDao
 import com.company.attendance.core.database.dao.DaySummaryDao
 import com.company.attendance.core.database.dao.PunchDao
+import com.company.attendance.core.database.dao.PunchEvidenceDao
 import com.company.attendance.core.database.dao.TrackingDao
 import com.company.attendance.core.database.dao.UserLocalDao
 import dagger.Module
@@ -35,9 +36,9 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
-                AppDatabase.MIGRATION_6_7
+                AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8
             )
-            .fallbackToDestructiveMigration()
             .build()
     }
 
@@ -69,5 +70,11 @@ object DatabaseModule {
     @Singleton
     fun provideTrackingDao(database: AppDatabase): TrackingDao {
         return database.trackingDao()
+    }
+
+    @Provides
+    @Singleton
+    fun providePunchEvidenceDao(database: AppDatabase): PunchEvidenceDao {
+        return database.punchEvidenceDao()
     }
 }

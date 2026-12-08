@@ -61,7 +61,7 @@ class AdminViewModel @Inject constructor(
                         tokenStorage.updateRole(myRecord.role)
                     }
                     val effectiveRole = myRecord?.role ?: tokenStorage.getRole()
-                    val effectiveIsAdmin = effectiveRole.equals("ADMIN", ignoreCase = true)
+                    val effectiveIsAdmin = tokenStorage.hasPermission("app.admin_panel")
 
                     _uiState.update {
                         it.copy(

@@ -48,7 +48,8 @@ class PunchCaptureViewModel @Inject constructor(
     private val remoteConfigRepository: RemoteConfigRepository,
     private val punchRepository: PunchRepository,
     private val faceReferenceManager: FaceReferenceManager,
-    private val punchAttemptGuard: PunchAttemptGuard
+    private val punchAttemptGuard: PunchAttemptGuard,
+    private val punchEvidenceDao: com.company.attendance.core.database.dao.PunchEvidenceDao
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PunchCaptureUiState())
@@ -335,12 +336,30 @@ class PunchCaptureViewModel @Inject constructor(
             val config = remoteConfigRepository.getConfig()
             val threshold = config.matchThreshold
             val minFrames = config.minFramesPassing
+            val captureEvidence = tokenStorage.isEvidenceCaptureEnabled()
+            val minPairwise = remoteConfigRepository.getMinPairwiseConsistency()
+            val minFloorRatio = remoteConfigRepository.getMinFrameFloorRatio()
 
             val streamingSession = currentStreamingSession
             val result = if (streamingSession != null) {
-                streamingSession.finish(referenceEmbedding, threshold, minFrames)
+                streamingSession.finish(
+                    referenceEmbedding = referenceEmbedding,
+                    threshold = threshold,
+                    minFramesPassing = minFrames,
+                    captureEvidence = captureEvidence,
+                    minPairwiseConsistency = minPairwise,
+                    minFrameFloorRatio = minFloorRatio
+                )
             } else {
-                faceVerifier.verifyPunchFrames(emptyList(), referenceEmbedding, threshold, minFrames)
+                faceVerifier.verifyPunchFrames(
+                    frames = emptyList(),
+                    referenceEmbedding = referenceEmbedding,
+                    threshold = threshold,
+                    minFramesPassing = minFrames,
+                    captureEvidence = captureEvidence,
+                    minPairwiseConsistency = minPairwise,
+                    minFrameFloorRatio = minFloorRatio
+                )
             }
 
             handleVerificationResult(result, threshold)
@@ -397,6 +416,27 @@ class PunchCaptureViewModel @Inject constructor(
                 _uiState.update { it.copy(isSavingPunch = false) }
 
                 if (recordResult.isSuccess) {
+                    val savedPunch = recordResult.getOrNull()
+                    if (savedPunch != null && tokenStorage.isEvidenceCaptureEnabled() && result.evidenceFrames.isNotEmpty()) {
+                        runCatching {
+                            val dir = java.io.File(context.filesDir, "punch_evidence").apply { mkdirs() }
+                            val entities = result.evidenceFrames.mapNotNull { frame ->
+                                val outFile = java.io.File(dir, "${savedPunch.punchUuid}_frame_${frame.frameIndex}.jpg")
+                                outFile.writeBytes(frame.jpegBytes)
+                                com.company.attendance.core.database.entity.PunchEvidenceEntity(
+                                    punchId = savedPunch.punchUuid,
+                                    frameIndex = frame.frameIndex,
+                                    filePath = outFile.absolutePath,
+                                    frameScore = frame.frameScore,
+                                    uploaded = false
+                                )
+                            }
+                            if (entities.isNotEmpty()) {
+                                punchEvidenceDao.insertAll(entities)
+                                com.company.attendance.sync.worker.PunchEvidenceUploadWorker.enqueue(context)
+                            }
+                        }
+                    }
                     _uiState.update {
                         it.copy(
                             step = CaptureStep.SUCCESS,

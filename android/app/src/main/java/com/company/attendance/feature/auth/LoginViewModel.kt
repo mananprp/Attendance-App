@@ -51,10 +51,13 @@ class LoginViewModel @Inject constructor(
     private val punchRepository: PunchRepository,
     private val locationMonitor: com.company.attendance.core.location.LocationMonitor? = null,
     private val syncScheduler: SyncScheduler? = null,
-    private val trackingRepository: TrackingRepository? = null
+    private val trackingRepository: TrackingRepository? = null,
+    private val forcedSignOutCoordinator: com.company.attendance.core.upgrade.ForcedSignOutCoordinator? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(LoginUiState())
+    private val _uiState = MutableStateFlow(
+        LoginUiState(infoMessage = forcedSignOutCoordinator?.consumeForcedSignOutMessage())
+    )
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     private val _navigationEvent = MutableSharedFlow<LoginNavigationEvent>()
@@ -134,7 +137,9 @@ class LoginViewModel @Inject constructor(
                         photoChangeUsed = userDto.photoChangeUsed,
                         hasPhoto = userDto.hasPhoto,
                         activePhotoVersion = userDto.activePhotoVersion,
-                        activePhotoHash = userDto.activePhotoHash
+                        activePhotoHash = userDto.activePhotoHash,
+                        permissions = userDto.permissions.toSet(),
+                        evidenceCaptureEnabled = userDto.evidenceCaptureEnabled
                     )
 
                     // 1. Save session in EncryptedSharedPreferences

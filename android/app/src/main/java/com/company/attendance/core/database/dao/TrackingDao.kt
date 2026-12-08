@@ -67,6 +67,18 @@ interface TrackingDao {
     @Query("SELECT * FROM tracking_stops WHERE session_id = :sessionId ORDER BY arrived_at_utc ASC")
     fun observeStopsForSession(sessionId: String): Flow<List<TrackingStopEntity>>
 
+    @Query("SELECT * FROM tracking_stops WHERE id = :stopId")
+    suspend fun getStop(stopId: String): TrackingStopEntity?
+
+    @Query("SELECT * FROM tracking_stops WHERE photo_path IS NOT NULL AND photo_uploaded = 0")
+    suspend fun getPendingStopPhotos(): List<TrackingStopEntity>
+
+    @Query("UPDATE tracking_stops SET photo_uploaded = 1 WHERE id = :stopId")
+    suspend fun markStopPhotoUploaded(stopId: String)
+
+    @Query("SELECT COUNT(*) FROM tracking_stops WHERE photo_path IS NOT NULL AND photo_uploaded = 0")
+    suspend fun countPendingStopPhotos(): Int
+
     // --- CLEANUP ---
     @Query("DELETE FROM tracking_points WHERE session_id = :sessionId")
     suspend fun deletePoints(sessionId: String)

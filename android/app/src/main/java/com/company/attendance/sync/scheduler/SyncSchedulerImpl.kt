@@ -49,7 +49,8 @@ class SyncSchedulerImpl @Inject constructor(
     private val punchRepository: PunchRepository,
     private val apiService: AttendanceApiService,
     private val tokenStorage: TokenStorage,
-    private val remoteConfigRepository: RemoteConfigRepository
+    private val remoteConfigRepository: RemoteConfigRepository,
+    private val punchEvidenceDao: com.company.attendance.core.database.dao.PunchEvidenceDao
 ) : SyncScheduler {
 
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -299,6 +300,9 @@ class SyncSchedulerImpl @Inject constructor(
 
         if (acknowledgedUuids.isNotEmpty()) {
             punchRepository.markPunchesSynced(acknowledgedUuids)
+            if (punchEvidenceDao.countPending() > 0) {
+                com.company.attendance.sync.worker.PunchEvidenceUploadWorker.enqueue(context)
+            }
         }
 
         return acknowledgedUuids.size

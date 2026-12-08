@@ -35,8 +35,14 @@ data class UserSession(
     val hasPhoto: Boolean,
     val activePhotoVersion: Int? = null,
     val activePhotoHash: String? = null,
-    val sessionId: String? = null
-)
+    val sessionId: String? = null,
+    val permissions: Set<String> = emptySet(),
+    val evidenceCaptureEnabled: Boolean = false
+) {
+    fun hasPermission(permission: String): Boolean {
+        return role.equals("SUPER_ADMIN", ignoreCase = true) || permissions.contains(permission)
+    }
+}
 
 @kotlinx.serialization.Serializable
 data class OfficeSite(

@@ -63,6 +63,9 @@ export class ConfigService {
         radius_m: o.radiusM,
       }));
 
+    const minPairwiseConsistency = Number(process.env.MIN_PAIRWISE_CONSISTENCY) || 0.5;
+    const minFrameFloorRatio = Number(process.env.MIN_FRAME_FLOOR_RATIO) || 0.75;
+
     if (config) {
       return {
         office_lat: Number(config.latitude),
@@ -73,6 +76,8 @@ export class ConfigService {
         sync_jitter_minutes: config.syncJitterMinutes,
         match_threshold: Number(config.matchThreshold) || 0.38,
         min_frames_passing: 2,
+        min_pairwise_consistency: minPairwiseConsistency,
+        min_frame_floor_ratio: minFrameFloorRatio,
         max_failed_attempts: 3,
         cooldown_seconds: 60,
         assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,
@@ -89,6 +94,8 @@ export class ConfigService {
       sync_jitter_minutes: 30,
       match_threshold: 0.38,
       min_frames_passing: 2,
+      min_pairwise_consistency: minPairwiseConsistency,
+      min_frame_floor_ratio: minFrameFloorRatio,
       max_failed_attempts: 3,
       cooldown_seconds: 60,
       assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,

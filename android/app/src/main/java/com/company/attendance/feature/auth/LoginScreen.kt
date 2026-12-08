@@ -141,6 +141,24 @@ fun LoginScreenContent(
 
             Spacer(modifier = Modifier.height(AppDimensions.Spacing24))
 
+            if (!uiState.infoMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AppAccentTint,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = AppDimensions.Spacing16)
+                ) {
+                    Text(
+                        text = uiState.infoMessage,
+                        style = AppTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
+                        color = AppAccent,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(AppDimensions.Spacing12)
+                    )
+                }
+            }
+
             // Hero Headline
             Text(
                 text = "Welcome to ${stringResource(id = R.string.app_name)}",
