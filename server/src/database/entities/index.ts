@@ -13,3 +13,4 @@ export * from './role-permission.entity';
 export * from './punch-evidence.entity';
 export * from './app-setting.entity';
 export * from './evidence-access-log.entity';
+export * from './site-daily-snapshot.entity';

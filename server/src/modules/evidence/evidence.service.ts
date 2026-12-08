@@ -8,7 +8,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, IsNull, Not, Repository } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { AttendancePunchEntity } from '../../database/entities/attendance-punch.entity';
+import {
+  AttendancePunchEntity,
+  PunchMethod,
+} from '../../database/entities/attendance-punch.entity';
 import { PunchEvidenceEntity } from '../../database/entities/punch-evidence.entity';
 import { TrackingStopEntity } from '../../database/entities/tracking-stop.entity';
 import { AppSettingEntity } from '../../database/entities/app-setting.entity';
@@ -73,12 +76,42 @@ export class EvidenceService {
     return `stop-photos/${yyyy}/${mm}/${stop.sessionId}/${stop.id}.jpg`;
   }
 
-  async requestPunchEvidenceUploadUrls(
+  private async isProxyEvidenceRequired(): Promise<boolean> {
+    const setting = await this.settingsRepo.findOne({
+      where: { settingKey: 'proxy_evidence_required' },
+    });
+    if (!setting) return true;
+    return setting.settingValue.trim().toLowerCase() !== 'false';
+  }
+
+  private async assertPunchEvidenceAuthorized(
     userId: string,
     role: string,
     punchId: string,
-    frames: EvidenceUploadFrameRequestDto[],
-  ) {
+  ): Promise<AttendancePunchEntity> {
+    const punch = await this.punchRepo.findOne({ where: { punchUuid: punchId } });
+    if (!punch) {
+      throw new NotFoundException({
+        code: 'PUNCH_NOT_FOUND',
+        message: `Punch ${punchId} not found.`,
+      });
+    }
+
+    const isSelfOwner = punch.userId === userId;
+    const isProxyMarker =
+      punch.method === PunchMethod.SUPERVISOR && punch.markedByUserId === userId;
+
+    if (!isSelfOwner && !isProxyMarker) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'You can only upload evidence for your own or proxy-marked punches.',
+      });
+    }
+
+    if (isProxyMarker && (await this.isProxyEvidenceRequired())) {
+      return punch;
+    }
+
     const access = await this.permissionsService.resolveRoleAccess(role);
     if (!access.captureEvidence) {
       throw new ForbiddenException({
@@ -87,19 +120,16 @@ export class EvidenceService {
       });
     }
 
-    const punch = await this.punchRepo.findOne({ where: { punchUuid: punchId } });
-    if (!punch) {
-      throw new NotFoundException({
-        code: 'PUNCH_NOT_FOUND',
-        message: `Punch ${punchId} not found.`,
-      });
-    }
-    if (punch.userId !== userId) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'You can only upload evidence for your own punches.',
-      });
-    }
+    return punch;
+  }
+
+  async requestPunchEvidenceUploadUrls(
+    userId: string,
+    role: string,
+    punchId: string,
+    frames: EvidenceUploadFrameRequestDto[],
+  ) {
+    const punch = await this.assertPunchEvidenceAuthorized(userId, role, punchId);
 
     const seen = new Set<number>();
     const items = [];
@@ -145,27 +175,7 @@ export class EvidenceService {
     punchId: string,
     frames: ConfirmEvidenceFrameDto[],
   ) {
-    const access = await this.permissionsService.resolveRoleAccess(role);
-    if (!access.captureEvidence) {
-      throw new ForbiddenException({
-        code: 'EVIDENCE_CAPTURE_DISABLED',
-        message: 'Evidence capture is not enabled for your role.',
-      });
-    }
-
-    const punch = await this.punchRepo.findOne({ where: { punchUuid: punchId } });
-    if (!punch) {
-      throw new NotFoundException({
-        code: 'PUNCH_NOT_FOUND',
-        message: `Punch ${punchId} not found.`,
-      });
-    }
-    if (punch.userId !== userId) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'You can only confirm evidence for your own punches.',
-      });
-    }
+    const punch = await this.assertPunchEvidenceAuthorized(userId, role, punchId);
 
     const saved = [];
     for (const f of frames) {
@@ -205,7 +215,7 @@ export class EvidenceService {
       if (!row) {
         row = this.evidenceRepo.create({
           punchId,
-          userId,
+          userId: punch.userId,
           frameIndex: f.frame_index,
           s3Key: f.key,
           contentType: 'image/jpeg',

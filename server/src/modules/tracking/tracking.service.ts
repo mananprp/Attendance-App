@@ -22,6 +22,7 @@ import { StorageService } from '../storage/storage.service';
 import { StartTrackingSessionDto } from './dto/start-tracking-session.dto';
 import { FinishTrackingSessionDto } from './dto/finish-tracking-session.dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { PermissionsService } from '../permissions/permissions.service';
 
 @Injectable()
 export class TrackingService {
@@ -43,6 +44,8 @@ export class TrackingService {
     @Optional()
     @InjectRepository(EvidenceAccessLogEntity)
     private readonly accessLogRepo?: Repository<EvidenceAccessLogEntity>,
+    @Optional()
+    private readonly permissionsService?: PermissionsService,
   ) {}
 
   async startSession(userId: string, dto: StartTrackingSessionDto) {
@@ -230,7 +233,13 @@ export class TrackingService {
       .orderBy('session.startTimeUtc', 'DESC')
       .take(limit);
 
-    if (caller && caller.role === UserRole.SUPERVISOR) {
+    const hasAllSites =
+      !caller ||
+      (this.permissionsService
+        ? await this.permissionsService.hasPermissions(caller.role, ['scope.all_sites'])
+        : caller.role === UserRole.ADMIN || caller.role === UserRole.SUPER_ADMIN);
+
+    if (caller && !hasAllSites) {
       const userSites = await this.userSiteRepo.find({ where: { userId: caller.userId } });
       const assignedCodes = new Set(userSites.map((us) => us.siteCode));
       if (caller.siteCode) assignedCodes.add(caller.siteCode);

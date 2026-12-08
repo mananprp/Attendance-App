@@ -74,6 +74,22 @@ export class AppConfigResponseDto {
   min_frame_floor_ratio?: number;
 
   @ApiProperty({
+    example: true,
+    description: 'Whether evidence capture is always required for supervisor-marked punches',
+    required: false,
+    default: true,
+  })
+  proxy_evidence_required?: boolean;
+
+  @ApiProperty({
+    example: 2.0,
+    description: 'Minimum dominant-to-secondary face size ratio for proxy capture',
+    required: false,
+    default: 2.0,
+  })
+  proxy_min_dominant_face_ratio?: number;
+
+  @ApiProperty({
     example: 3,
     description: 'Maximum consecutive failed match attempts before cooldown',
     required: false,

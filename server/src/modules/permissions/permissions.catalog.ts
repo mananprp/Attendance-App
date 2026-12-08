@@ -31,6 +31,24 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     category: 'Attendance',
   },
   {
+    key: 'attendance.mark_others',
+    label: 'Mark Attendance for Others',
+    description: 'Mark attendance on behalf of employees in accessible sites (supervisor proxy flow)',
+    category: 'Attendance',
+  },
+  {
+    key: 'reports.view',
+    label: 'View Manpower Reports',
+    description: 'View daily, summary, and employee manpower reports',
+    category: 'Attendance',
+  },
+  {
+    key: 'scope.all_sites',
+    label: 'All-Sites Scope',
+    description: 'Access all office sites instead of only assigned/created sites',
+    category: 'Management',
+  },
+  {
     key: 'users.manage',
     label: 'Manage Users',
     description: 'Create, edit, deactivate users, reset photos and passwords',
@@ -109,6 +127,8 @@ export const SYSTEM_ROLE_DEFAULTS: Record<
       'tracking.use',
       'roaming.punch',
       'app.admin_panel',
+      'attendance.mark_others',
+      'reports.view',
     ],
   },
   ADMIN: {
@@ -124,6 +144,8 @@ export const SYSTEM_ROLE_DEFAULTS: Record<
       'tracking.use',
       'roaming.punch',
       'app.admin_panel',
+      'reports.view',
+      'scope.all_sites',
     ],
   },
   SUPER_ADMIN: {

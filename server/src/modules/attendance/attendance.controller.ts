@@ -2,14 +2,18 @@ import {
   Controller,
   Post,
   Get,
+  Param,
   Query,
   Body,
+  Req,
+  Res,
   UseGuards,
   UseInterceptors,
   UploadedFiles,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { Request, Response } from 'express';
 import {
   ApiTags,
   ApiOperation,
@@ -21,6 +25,8 @@ import {
 } from '@nestjs/swagger';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import {
   CurrentUser,
   AuthenticatedUser,
@@ -28,6 +34,11 @@ import {
 import { AttendanceService } from './attendance.service';
 import { SyncBatchResponseDto } from './dto/sync-batch-response.dto';
 import { MonthlyAttendanceResponseDto } from './dto/monthly-attendance-response.dto';
+import {
+  ProxyEmployeePhotoMetaDto,
+  ProxyRosterResponseDto,
+  ProxySyncBatchRequestDto,
+} from './dto/proxy-attendance.dto';
 
 @ApiTags('attendance')
 @Controller('attendance')
@@ -96,5 +107,66 @@ export class AttendanceController {
     @Query('month') month: string,
   ): Promise<MonthlyAttendanceResponseDto> {
     return this.attendanceService.getMonthlyAttendance(user.userId, month);
+  }
+
+  @Get('proxy/roster')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('attendance.mark_others')
+  @ApiOperation({ summary: 'Get active employee roster and today status for supervisor proxy marking' })
+  @ApiQuery({ name: 'site_code', required: true, example: 'DEFAULT_OFFICE' })
+  @ApiResponse({ status: 200, type: ProxyRosterResponseDto })
+  async getProxyRoster(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('site_code') siteCode: string,
+  ): Promise<ProxyRosterResponseDto> {
+    return this.attendanceService.getProxyRoster(user, siteCode);
+  }
+
+  @Get('proxy/employees/:userId/photo')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('attendance.mark_others')
+  @ApiOperation({ summary: 'Get target employee active photo metadata for proxy verification' })
+  @ApiResponse({ status: 200, type: ProxyEmployeePhotoMetaDto })
+  async getProxyEmployeePhotoMeta(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId') userId: string,
+  ): Promise<ProxyEmployeePhotoMetaDto> {
+    return this.attendanceService.getProxyEmployeePhotoMeta(user, userId);
+  }
+
+  @Get('proxy/employees/:userId/photo/file')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('attendance.mark_others')
+  @ApiOperation({ summary: 'Download target employee active photo bytes for proxy verification' })
+  async getProxyEmployeePhotoFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId') userId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const photo = await this.attendanceService.getProxyEmployeePhotoFile(user, userId);
+    const etag = `"${photo.hash}"`;
+    const clientEtag = req.headers['if-none-match'];
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    if (clientEtag && (clientEtag === etag || clientEtag === photo.hash)) {
+      res.status(304).send();
+      return;
+    }
+    res.setHeader('Content-Type', photo.mimeType);
+    res.status(200).send(photo.data);
+  }
+
+  @Post('proxy/sync')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('attendance.mark_others')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Batch upload supervisor-marked proxy attendance punches' })
+  @ApiResponse({ status: 200, type: SyncBatchResponseDto })
+  async syncProxyPunches(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ProxySyncBatchRequestDto,
+  ): Promise<SyncBatchResponseDto> {
+    return this.attendanceService.syncProxyPunches(user, dto.items);
   }
 }

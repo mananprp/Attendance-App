@@ -15,6 +15,7 @@ import {
   PunchEvidenceEntity,
   AppSettingEntity,
   EvidenceAccessLogEntity,
+  SiteDailySnapshotEntity,
 } from '../database/entities';
 
 export const getDatabaseConfig = (): TypeOrmModuleOptions => {
@@ -36,6 +37,7 @@ export const getDatabaseConfig = (): TypeOrmModuleOptions => {
     PunchEvidenceEntity,
     AppSettingEntity,
     EvidenceAccessLogEntity,
+    SiteDailySnapshotEntity,
   ];
 
   if (dbType === 'sqlite') {

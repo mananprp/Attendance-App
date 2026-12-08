@@ -58,7 +58,12 @@ describe('AdminService - getAuditPunches', () => {
         { provide: getRepositoryToken(UserPhotoEntity), useValue: photoRepo },
         {
           provide: PermissionsService,
-          useValue: { roleExists: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            roleExists: jest.fn().mockResolvedValue(true),
+            hasPermissions: jest.fn(async (role: string) =>
+              role === UserRole.ADMIN || role === UserRole.SUPER_ADMIN,
+            ),
+          },
         },
       ],
     }).compile();
@@ -184,5 +189,26 @@ describe('AdminService - getAuditPunches', () => {
     expect(item2.ref_owner_mismatch).toBe(false);
     expect(item2.ref_hash_matches_active_photo).toBeNull();
     expect(item2.review_flags).toEqual(['FLAG_OLD_APP']);
+  });
+
+  it('scopes custom roles without scope.all_sites to their assigned sites in getSites', async () => {
+    const customRoleCaller: AuthenticatedUser = {
+      userId: 'MGR01',
+      role: 'SITE_MANAGER',
+      siteCode: 'SITE_A',
+    };
+
+    userSiteRepo.find.mockResolvedValue([{ userId: 'MGR01', siteCode: 'SITE_A' }]);
+    userRepo.find.mockResolvedValue([]);
+    officeRepo.find.mockImplementation(async (opts?: any) => {
+      if (opts?.where?.createdBy) return [];
+      return [
+        { officeId: 'SITE_A', name: 'Site A', latitude: 28.6, longitude: 77.2, radiusM: 100, timezone: 'Asia/Kolkata', matchThreshold: 0.46, isActive: true },
+        { officeId: 'SITE_B', name: 'Site B', latitude: 28.7, longitude: 77.3, radiusM: 100, timezone: 'Asia/Kolkata', matchThreshold: 0.46, isActive: true },
+      ];
+    });
+
+    const sites = await service.getSites(customRoleCaller);
+    expect(sites.map((s) => s.office_id)).toEqual(['SITE_A']);
   });
 });

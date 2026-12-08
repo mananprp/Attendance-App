@@ -65,11 +65,12 @@ export class AdminService {
       });
     }
 
-    if (caller?.role === UserRole.SUPERVISOR) {
+    const isRestrictedScope = caller ? !(await this.hasAllSitesScope(caller)) : false;
+    if (isRestrictedScope) {
       if (nextRole === UserRole.ADMIN || nextRole === UserRole.SUPER_ADMIN) {
         throw new ForbiddenException({
           code: 'FORBIDDEN',
-          message: 'Supervisors cannot assign ADMIN or SUPER_ADMIN roles.',
+          message: 'Roles without all-sites scope cannot assign ADMIN or SUPER_ADMIN roles.',
         });
       }
       if (
@@ -78,7 +79,7 @@ export class AdminService {
       ) {
         throw new ForbiddenException({
           code: 'FORBIDDEN',
-          message: 'Supervisors cannot modify ADMIN or SUPER_ADMIN accounts.',
+          message: 'Roles without all-sites scope cannot modify ADMIN or SUPER_ADMIN accounts.',
         });
       }
     }
@@ -107,9 +108,14 @@ export class AdminService {
     }
   }
 
+  private async hasAllSitesScope(caller?: AuthenticatedUser): Promise<boolean> {
+    if (!caller) return true;
+    return this.permissionsService.hasPermissions(caller.role, ['scope.all_sites']);
+  }
+
   private async getAccessibleSiteCodes(caller?: AuthenticatedUser): Promise<Set<string> | null> {
-    if (!caller || caller.role !== UserRole.SUPERVISOR) {
-      return null; // Admin has full system access
+    if (!caller || (await this.hasAllSitesScope(caller))) {
+      return null; // Full all-sites access
     }
     const userSites = await this.userSiteRepository.find({ where: { userId: caller.userId } });
     const assignedCodes = new Set(userSites.map((us) => us.siteCode));
@@ -226,8 +232,8 @@ export class AdminService {
 
     const saved = await this.officeConfigRepository.save(site);
 
-    // If created by supervisor, automatically assign supervisor to their created site
-    if (caller && caller.role === UserRole.SUPERVISOR) {
+    // If created by a site-scoped user, automatically assign them to their created site
+    if (caller && !(await this.hasAllSitesScope(caller))) {
       await this.userSiteRepository.save({
         userId: caller.userId,
         siteCode: saved.officeId,
@@ -441,7 +447,7 @@ export class AdminService {
       caller,
     );
 
-    if (caller && caller.role === UserRole.SUPERVISOR) {
+    if (caller && !(await this.hasAllSitesScope(caller))) {
       const accessible = await this.getAccessibleSiteCodes(caller);
       const targetSites = dto.site_codes && dto.site_codes.length > 0
         ? dto.site_codes
@@ -450,7 +456,7 @@ export class AdminService {
       if (hasInvalid) {
         throw new ForbiddenException({
           code: 'FORBIDDEN',
-          message: 'Supervisors can only assign employees to sites they manage.',
+          message: 'Site-scoped managers can only assign employees to sites they manage.',
         });
       }
     }
@@ -786,11 +792,11 @@ export class AdminService {
 
     await this.ensureNotLastSuperAdmin(user);
 
-    if (caller && caller.role === UserRole.SUPERVISOR) {
+    if (caller && !(await this.hasAllSitesScope(caller))) {
       if (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) {
         throw new ForbiddenException({
           code: 'FORBIDDEN',
-          message: 'Supervisors cannot delete ADMIN or SUPER_ADMIN accounts.',
+          message: 'Site-scoped managers cannot delete ADMIN or SUPER_ADMIN accounts.',
         });
       }
       const accessible = await this.getAccessibleSiteCodes(caller);

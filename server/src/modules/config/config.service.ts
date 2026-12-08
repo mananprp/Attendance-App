@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
 import { UserEntity } from '../../database/entities/user.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
+import { AppSettingEntity } from '../../database/entities/app-setting.entity';
 import { AppConfigResponseDto, AppVersionResponseDto, OfficeSiteDto } from './dto/app-config-response.dto';
 
 @Injectable()
@@ -15,6 +16,9 @@ export class ConfigService {
     private readonly userRepository: Repository<UserEntity>,
     @InjectRepository(UserSiteEntity)
     private readonly userSiteRepository: Repository<UserSiteEntity>,
+    @Optional()
+    @InjectRepository(AppSettingEntity)
+    private readonly appSettingRepository?: Repository<AppSettingEntity>,
   ) {}
 
   async getAppConfig(userId?: string): Promise<AppConfigResponseDto> {
@@ -65,6 +69,16 @@ export class ConfigService {
 
     const minPairwiseConsistency = Number(process.env.MIN_PAIRWISE_CONSISTENCY) || 0.5;
     const minFrameFloorRatio = Number(process.env.MIN_FRAME_FLOOR_RATIO) || 0.75;
+    const proxyMinDominantFaceRatio = Number(process.env.PROXY_MIN_DOMINANT_FACE_RATIO) || 2.0;
+    let proxyEvidenceRequired = true;
+    if (this.appSettingRepository) {
+      const setting = await this.appSettingRepository.findOne({
+        where: { settingKey: 'proxy_evidence_required' },
+      });
+      if (setting) {
+        proxyEvidenceRequired = setting.settingValue.trim().toLowerCase() !== 'false';
+      }
+    }
 
     if (config) {
       return {
@@ -78,6 +92,8 @@ export class ConfigService {
         min_frames_passing: 2,
         min_pairwise_consistency: minPairwiseConsistency,
         min_frame_floor_ratio: minFrameFloorRatio,
+        proxy_evidence_required: proxyEvidenceRequired,
+        proxy_min_dominant_face_ratio: proxyMinDominantFaceRatio,
         max_failed_attempts: 3,
         cooldown_seconds: 60,
         assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,
@@ -96,6 +112,8 @@ export class ConfigService {
       min_frames_passing: 2,
       min_pairwise_consistency: minPairwiseConsistency,
       min_frame_floor_ratio: minFrameFloorRatio,
+      proxy_evidence_required: proxyEvidenceRequired,
+      proxy_min_dominant_face_ratio: proxyMinDominantFaceRatio,
       max_failed_attempts: 3,
       cooldown_seconds: 60,
       assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,

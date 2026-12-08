@@ -52,3 +52,27 @@
 - `GET /v1/admin/evidence/settings` (`settings.manage`) & `PATCH /v1/admin/evidence/settings` (`settings.manage`) — Read/update `evidence_retention_days` and `stop_photo_retention_days`.
 - `POST /v1/admin/evidence/purge` (`settings.manage`) — Requires `{ confirm: true }`; permanently deletes all object versions from storage and removes DB references.
 
+---
+
+## Phase A: Server Foundations (Site Scoping, Proxy Attendance, Snapshots)
+
+### 1. Migration
+- Added `server/src/database/migrations/010_proxy_attendance_and_reports.sql` (MSSQL-first with MySQL/SQLite notes):
+  - Seeds `attendance.mark_others` (SUPERVISOR), `reports.view` (SUPERVISOR, ADMIN), and `scope.all_sites` (ADMIN).
+  - Adds `site_code` (indexed), `method` (`SELF`/`SUPERVISOR`), `marked_by_user_id`, `marker_latitude`, `marker_longitude`, `marker_distance_m` to `attendance_punches`.
+  - Adds `site_code` (indexed) to `attendance_days`.
+  - Creates `site_daily_snapshots` (`id`, `date`, `site_code`, `required_manpower`, `assigned_count`, `created_at`) with unique `(date, site_code)`.
+  - Seeds `app_settings` key `proxy_evidence_required = 'true'`.
+  - Backfills `site_code` on existing `attendance_punches` and `attendance_days` from `users.site_code`.
+
+### 2. Supervisor Proxy Attendance Endpoints (`attendance.mark_others`, site-scoped)
+- `GET /v1/attendance/proxy/roster?site_code=...` — Active employees of the site (excluding caller) with `has_photo`, `photo_hash`, `photo_version`, and today's `in_time` / `out_time`.
+- `GET /v1/attendance/proxy/employees/:userId/photo` — Target employee active photo metadata (rate-limited, access-logged as `PROXY_PHOTO`).
+- `GET /v1/attendance/proxy/employees/:userId/photo/file` — Target employee active photo bytes with ETag support (rate-limited, access-logged as `PROXY_PHOTO`).
+- `POST /v1/attendance/proxy/sync` — Batch upload supervisor-marked punches with site-scope, geofence, target ownership, duplicate, and day validation (`method = SUPERVISOR`, `PROXY_PUNCH` review flag).
+
+### 3. Evidence & Config Updates
+- `/v1/evidence/punches/:punchId/upload-urls` & `/confirm` now also allow the supervisor recorded in `marked_by_user_id` and always allow capture for `method = SUPERVISOR` when `proxy_evidence_required` is `true`.
+- `GET /v1/config` adds optional `proxy_evidence_required` (default `true`) and `proxy_min_dominant_face_ratio` (default `2.0`).
+
+

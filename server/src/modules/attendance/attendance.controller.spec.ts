@@ -3,6 +3,7 @@ import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
 import { PunchSyncStatus } from './dto/sync-batch-response.dto';
 import { AttendanceDayStatus } from '../../database/entities/attendance-day.entity';
+import { PermissionsService } from '../permissions/permissions.service';
 
 describe('AttendanceController', () => {
   let controller: AttendanceController;
@@ -40,7 +41,10 @@ describe('AttendanceController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AttendanceController],
-      providers: [{ provide: AttendanceService, useValue: service }],
+      providers: [
+        { provide: AttendanceService, useValue: service },
+        { provide: PermissionsService, useValue: { hasPermissions: jest.fn().mockResolvedValue(true) } },
+      ],
     }).compile();
 
     controller = module.get<AttendanceController>(AttendanceController);

@@ -25,8 +25,14 @@ export enum LocationType {
   NEW_LOCATION = 'NEW_LOCATION',
 }
 
+export enum PunchMethod {
+  SELF = 'SELF',
+  SUPERVISOR = 'SUPERVISOR',
+}
+
 @Entity({ name: 'attendance_punches' })
 @Index(['userId', 'dateLocal'])
+@Index(['siteCode', 'dateLocal'])
 export class AttendancePunchEntity {
   @PrimaryColumn({ name: 'punch_uuid', type: 'varchar', length: 36 })
   punchUuid: string;
@@ -154,6 +160,59 @@ export class AttendancePunchEntity {
 
   @Column({ name: 'sync_batch_id', type: 'varchar', length: 36, nullable: true })
   syncBatchId: string | null;
+
+  @Column({ name: 'site_code', type: 'varchar', length: 64, nullable: true })
+  siteCode: string | null;
+
+  @Column({
+    name: 'method',
+    type: 'varchar',
+    length: 16,
+    default: PunchMethod.SELF,
+  })
+  method: string;
+
+  @Column({ name: 'marked_by_user_id', type: 'varchar', length: 64, nullable: true })
+  markedByUserId: string | null;
+
+  @Column({
+    name: 'marker_latitude',
+    type: 'decimal',
+    precision: 10,
+    scale: 7,
+    nullable: true,
+    transformer: {
+      to: (value: number | null) => value,
+      from: (value: string | number | null) => (value != null ? parseFloat(value as string) : null),
+    },
+  })
+  markerLatitude: number | null;
+
+  @Column({
+    name: 'marker_longitude',
+    type: 'decimal',
+    precision: 10,
+    scale: 7,
+    nullable: true,
+    transformer: {
+      to: (value: number | null) => value,
+      from: (value: string | number | null) => (value != null ? parseFloat(value as string) : null),
+    },
+  })
+  markerLongitude: number | null;
+
+  @Column({
+    name: 'marker_distance_m',
+    type: 'decimal',
+    precision: 8,
+    scale: 2,
+    nullable: true,
+    transformer: {
+      to: (value: number | null) => value,
+      from: (value: string | number | null) => (value != null ? parseFloat(value as string) : null),
+    },
+  })
+  markerDistanceM: number | null;
 
   @CreateDateColumn({ name: 'received_at' })
   receivedAt: Date;

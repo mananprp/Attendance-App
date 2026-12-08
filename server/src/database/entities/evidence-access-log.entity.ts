@@ -3,6 +3,7 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 
 export enum EvidenceAccessKind {
   PUNCH_EVIDENCE = 'PUNCH_EVIDENCE',
   STOP_PHOTO = 'STOP_PHOTO',
+  PROXY_PHOTO = 'PROXY_PHOTO',
 }
 
 @Entity({ name: 'evidence_access_log' })

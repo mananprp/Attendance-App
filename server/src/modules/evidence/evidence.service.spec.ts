@@ -77,6 +77,7 @@ describe('EvidenceService', () => {
   });
 
   it('refuses evidence upload URLs when role capture_evidence is disabled', async () => {
+    punchRepo.findOne.mockResolvedValue({ punchUuid: 'p-1', userId: 'EMP1', punchTimeUtc: new Date() });
     permissionsService.resolveRoleAccess.mockResolvedValue({ permissions: [], captureEvidence: false });
     await expect(
       service.requestPunchEvidenceUploadUrls('EMP1', 'EMPLOYEE', 'p-1', [
@@ -121,6 +122,27 @@ describe('EvidenceService', () => {
     expect(storageService.deleteAllVersions).toHaveBeenCalledWith(
       'punch-evidence/2026/12/p-1/frame-1.jpg',
     );
+  });
+
+  it('allows proxy marker supervisor to upload evidence even when role capture_evidence is false', async () => {
+    permissionsService.resolveRoleAccess.mockResolvedValue({ permissions: [], captureEvidence: false });
+    settingsRepo.findOne = jest.fn().mockResolvedValue({
+      settingKey: 'proxy_evidence_required',
+      settingValue: 'true',
+    });
+    punchRepo.findOne.mockResolvedValue({
+      punchUuid: 'p-proxy-1',
+      userId: 'EMP1',
+      method: 'SUPERVISOR',
+      markedByUserId: 'SUP1',
+      punchTimeUtc: new Date('2026-12-08T10:00:00Z'),
+    });
+
+    const res = await service.requestPunchEvidenceUploadUrls('SUP1', 'SUPERVISOR', 'p-proxy-1', [
+      { frame_index: 1, size_bytes: 12000 },
+    ]);
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].key).toBe('punch-evidence/2026/12/p-proxy-1/frame-1.jpg');
   });
 
   it('enforces stop ownership and 1.5 MB limit for stop photos', async () => {

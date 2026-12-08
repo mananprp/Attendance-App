@@ -19,6 +19,7 @@ export enum AttendanceDayStatus {
 @Entity({ name: 'attendance_days' })
 @Unique(['userId', 'date'])
 @Index(['userId', 'date'])
+@Index(['siteCode', 'date'])
 export class AttendanceDayEntity {
   @PrimaryGeneratedColumn()
   id: number;
@@ -48,6 +49,9 @@ export class AttendanceDayEntity {
 
   @Column({ name: 'shift_type', type: 'varchar', length: 16, default: 'GENERAL' })
   shiftType: string;
+
+  @Column({ name: 'site_code', type: 'varchar', length: 64, nullable: true })
+  siteCode: string | null;
 
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;

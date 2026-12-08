@@ -53,6 +53,7 @@ describe('AttendanceService', () => {
     };
     officeConfigRepo = {
       findOne: jest.fn().mockResolvedValue({ matchThreshold: 0.46 }),
+      find: jest.fn().mockResolvedValue([]),
     };
     userRepo = {
       findOne: jest.fn().mockResolvedValue({ siteCode: 'DEFAULT_OFFICE' }),
