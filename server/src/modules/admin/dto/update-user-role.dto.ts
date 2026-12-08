@@ -1,9 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum } from 'class-validator';
-import { UserRole } from '../../../database/entities/user.entity';
+import { IsNotEmpty, IsString } from 'class-validator';
 
 export class UpdateUserRoleDto {
-  @ApiProperty({ example: 'ADMIN', enum: UserRole, description: 'Role to set' })
-  @IsEnum(UserRole)
-  role: UserRole;
+  @ApiProperty({ example: 'ADMIN', description: 'Role name to set (must exist in roles table)' })
+  @IsString()
+  @IsNotEmpty()
+  role: string;
 }

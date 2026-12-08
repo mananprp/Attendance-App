@@ -1,7 +1,7 @@
 export interface AdminUser {
   user_id: string;
   name: string;
-  role: 'ADMIN' | 'SUPERVISOR' | 'EMPLOYEE';
+  role: string;
   site_code: string;
   site_name: string;
   assigned_sites?: { site_code: string; site_name: string }[];
@@ -119,6 +119,27 @@ export interface AdminDailyAttendance {
   match_score_avg: number | null;
 }
 
+export type AdminTab = 'punches' | 'users' | 'sites' | 'tracking' | 'audit' | 'settings';
+
+export interface PermissionDefinition {
+  key: string;
+  label: string;
+  description: string;
+  group: string;
+}
+
+export interface RoleDto {
+  id: number;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  capture_evidence: boolean;
+  permissions: string[];
+  user_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AuthSession {
   token: string;
   user: {
@@ -126,7 +147,21 @@ export interface AuthSession {
     name: string;
     role: string;
     siteCode?: string;
+    permissions?: string[];
+    evidence_capture_enabled?: boolean;
   };
+}
+
+export function hasPermission(
+  user: AuthSession['user'] | null | undefined,
+  permission: string,
+): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN') return true;
+  if (Array.isArray(user.permissions)) {
+    return user.permissions.includes(permission);
+  }
+  return false;
 }
 
 export interface TrackingPoint {

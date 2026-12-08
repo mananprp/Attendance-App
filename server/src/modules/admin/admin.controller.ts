@@ -10,7 +10,7 @@ import {
   Req,
   Res,
   UseGuards,
-  ForbiddenException,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import {
@@ -20,12 +20,13 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { AdminGuard } from '../../common/guards/admin.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import {
   CurrentUser,
   AuthenticatedUser,
 } from '../../common/decorators/current-user.decorator';
-import { UserRole } from '../../database/entities/user.entity';
+import { PermissionsService } from '../permissions/permissions.service';
 import { AdminService } from './admin.service';
 import { AdminUserDto } from './dto/admin-user.dto';
 import { AdminSiteDto } from './dto/admin-site.dto';
@@ -42,15 +43,21 @@ import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
 import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
 import { AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
 import { UpdateAppVersionDto } from './dto/update-app-version.dto';
+import { CreateRoleDto } from './dto/create-role.dto';
+import { UpdateRoleDto } from './dto/update-role.dto';
 
 @ApiTags('admin')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, AdminGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly permissionsService: PermissionsService,
+  ) {}
 
   @Get('sites')
+  @RequirePermissions('sites.manage')
   @ApiOperation({ summary: 'List all configured office sites' })
   @ApiResponse({ status: 200, type: [AdminSiteDto] })
   async getSites(@CurrentUser() user: AuthenticatedUser): Promise<AdminSiteDto[]> {
@@ -58,6 +65,7 @@ export class AdminController {
   }
 
   @Post('sites')
+  @RequirePermissions('sites.manage')
   @ApiOperation({ summary: 'Create a new office site location' })
   @ApiResponse({ status: 201, type: AdminSiteDto })
   async createSite(
@@ -68,6 +76,7 @@ export class AdminController {
   }
 
   @Patch('sites/:officeId')
+  @RequirePermissions('sites.manage')
   @ApiOperation({ summary: 'Update an existing office site location' })
   @ApiResponse({ status: 200, type: AdminSiteDto })
   async updateSite(
@@ -79,6 +88,7 @@ export class AdminController {
   }
 
   @Patch('sites/:officeId/deactivate')
+  @RequirePermissions('sites.manage')
   @ApiOperation({ summary: 'Deactivate an office site (blocked if employees assigned)' })
   @ApiResponse({ status: 200, description: 'Site deactivated successfully' })
   @ApiResponse({ status: 409, description: 'Conflict: Employees currently assigned' })
@@ -90,6 +100,7 @@ export class AdminController {
   }
 
   @Patch('sites/:officeId/activate')
+  @RequirePermissions('sites.manage')
   @ApiOperation({ summary: 'Re-activate a deactivated office site' })
   @ApiResponse({ status: 200, description: 'Site activated successfully' })
   async activateSite(
@@ -100,6 +111,7 @@ export class AdminController {
   }
 
   @Get('users')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'List all users with their roles and assigned sites' })
   @ApiResponse({ status: 200, type: [AdminUserDto] })
   async getUsers(@CurrentUser() user: AuthenticatedUser): Promise<AdminUserDto[]> {
@@ -107,6 +119,7 @@ export class AdminController {
   }
 
   @Post('users')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Create a new user account' })
   @ApiResponse({ status: 201, type: AdminUserDto })
   async createUser(
@@ -117,6 +130,7 @@ export class AdminController {
   }
 
   @Patch('users/:userId')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Update user name, role, and/or assigned sites' })
   @ApiResponse({ status: 200, type: AdminUserDto })
   async updateUser(
@@ -128,6 +142,7 @@ export class AdminController {
   }
 
   @Patch('users/:userId/site')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Update assigned site for a user' })
   @ApiResponse({ status: 200, type: AdminUserDto })
   async updateUserSite(
@@ -139,7 +154,8 @@ export class AdminController {
   }
 
   @Patch('users/:userId/role')
-  @ApiOperation({ summary: 'Update role (ADMIN/SUPERVISOR/EMPLOYEE) for a user' })
+  @RequirePermissions('users.manage')
+  @ApiOperation({ summary: 'Update role for a user' })
   @ApiResponse({ status: 200, type: AdminUserDto })
   async updateUserRole(
     @Param('userId') userId: string,
@@ -150,6 +166,7 @@ export class AdminController {
   }
 
   @Patch('users/:userId/password')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Update password for a user' })
   @ApiResponse({ status: 200, type: AdminUserDto })
   async updateUserPassword(
@@ -161,6 +178,7 @@ export class AdminController {
   }
 
   @Delete('users/:userId')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Delete a user account' })
   @ApiResponse({ status: 200, description: 'User deleted successfully' })
   async deleteUser(
@@ -171,6 +189,7 @@ export class AdminController {
   }
 
   @Get('attendance')
+  @RequirePermissions('attendance.view')
   @ApiOperation({ summary: 'List consolidated daily attendance (1 row per user per day with In, Out, Shift, Status)' })
   @ApiResponse({ status: 200, type: [AdminDailyAttendanceDto] })
   async getAttendance(
@@ -181,6 +200,7 @@ export class AdminController {
   }
 
   @Get('attendance/export')
+  @RequirePermissions('attendance.export')
   @ApiOperation({ summary: 'Export consolidated daily attendance to CSV with optional user/date/site filtering' })
   async exportAttendanceCsv(
     @Query() filter: AdminPunchFilterDto,
@@ -199,6 +219,7 @@ export class AdminController {
   }
 
   @Get('punches')
+  @RequirePermissions('punches.view')
   @ApiOperation({ summary: 'List all punches with optional filtering by date range, user, site' })
   @ApiResponse({ status: 200, type: [AdminPunchDto] })
   async getPunches(
@@ -209,6 +230,7 @@ export class AdminController {
   }
 
   @Get('punches/export')
+  @RequirePermissions('punches.export')
   @ApiOperation({ summary: 'Export punches to CSV with optional filtering' })
   async exportPunchesCsv(
     @Query() filter: AdminPunchFilterDto,
@@ -226,48 +248,33 @@ export class AdminController {
   }
 
   @Get('punches/flagged')
-  @ApiOperation({ summary: 'List flagged punches for audit/review with optional date filtering (Admin only)' })
+  @RequirePermissions('audit.view')
+  @ApiOperation({ summary: 'List flagged punches for audit/review with optional date filtering' })
   async getFlaggedPunches(
     @Query('date') date?: string,
     @CurrentUser() user?: AuthenticatedUser,
   ) {
-    if (user?.role !== UserRole.ADMIN) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'Only administrators can access the audit trail.',
-      });
-    }
     return this.adminService.getFlaggedPunches(date, user);
   }
 
   @Get('punches/audit')
-  @ApiOperation({ summary: 'List all punches with full face-match audit evidence (Admin only)' })
+  @RequirePermissions('audit.view')
+  @ApiOperation({ summary: 'List all punches with full face-match audit evidence' })
   async getAuditPunches(
     @Query() filter: AdminAuditFilterDto,
     @CurrentUser() user?: AuthenticatedUser,
   ): Promise<AdminAuditPunchesResponseDto> {
-    if (user?.role !== UserRole.ADMIN) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'Only administrators can access the audit trail.',
-      });
-    }
     return this.adminService.getAuditPunches(filter, user);
   }
 
   @Get('punches/audit/export')
-  @ApiOperation({ summary: 'Export audit punches with face-match evidence as CSV (Admin only)' })
+  @RequirePermissions('audit.view')
+  @ApiOperation({ summary: 'Export audit punches with face-match evidence as CSV' })
   async exportAuditPunchesCsv(
     @Query() filter: AdminAuditFilterDto,
     @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ): Promise<void> {
-    if (user?.role !== UserRole.ADMIN) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'Only administrators can access the audit trail.',
-      });
-    }
     const csv = await this.adminService.exportAuditPunchesCsv(filter, user);
     const timestamp = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'text/csv');
@@ -278,6 +285,7 @@ export class AdminController {
     res.send(csv);
   }
   @Post('users/:userId/photo/reset')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Reset profile photo for a user' })
   @ApiResponse({ status: 200, description: 'Photo reset successfully' })
   @ApiResponse({ status: 404, description: 'User not found' })
@@ -289,6 +297,7 @@ export class AdminController {
   }
 
   @Get('users/:userId/photo')
+  @RequirePermissions('users.manage')
   @ApiOperation({ summary: 'Get active profile photo file for a user' })
   @ApiResponse({ status: 200, description: 'Active photo file bytes' })
   @ApiResponse({ status: 304, description: 'Photo not modified' })
@@ -315,29 +324,56 @@ export class AdminController {
   }
 
   @Get('app-version')
-  @ApiOperation({ summary: 'Get configured Android app release metadata (Admin only)' })
-  async getAppVersionConfig(@CurrentUser() user: AuthenticatedUser) {
-    if (user?.role !== UserRole.ADMIN) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'Only administrators can manage app release settings.',
-      });
-    }
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Get configured Android app release metadata' })
+  async getAppVersionConfig() {
     return this.adminService.getAppVersionConfig();
   }
 
   @Patch('app-version')
-  @ApiOperation({ summary: 'Update Android app release metadata (Admin only)' })
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Update Android app release metadata' })
   async updateAppVersionConfig(
     @Body() dto: UpdateAppVersionDto,
-    @CurrentUser() user: AuthenticatedUser,
   ) {
-    if (user?.role !== UserRole.ADMIN) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'Only administrators can manage app release settings.',
-      });
-    }
     return this.adminService.updateAppVersionConfig(dto);
+  }
+
+  @Get('permissions')
+  @RequirePermissions('roles.manage')
+  @ApiOperation({ summary: 'List the permission catalog' })
+  async getPermissions() {
+    return this.permissionsService.getCatalog();
+  }
+
+  @Get('roles')
+  @RequirePermissions('users.manage')
+  @ApiOperation({ summary: 'List all configured roles with permissions and user counts' })
+  async listRoles() {
+    return this.permissionsService.listRoles();
+  }
+
+  @Post('roles')
+  @RequirePermissions('roles.manage')
+  @ApiOperation({ summary: 'Create a custom role' })
+  async createRole(@Body() dto: CreateRoleDto) {
+    return this.permissionsService.createRole(dto);
+  }
+
+  @Patch('roles/:id')
+  @RequirePermissions('roles.manage')
+  @ApiOperation({ summary: 'Update a role description, permissions, or evidence capture flag' })
+  async updateRole(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateRoleDto,
+  ) {
+    return this.permissionsService.updateRole(id, dto);
+  }
+
+  @Delete('roles/:id')
+  @RequirePermissions('roles.manage')
+  @ApiOperation({ summary: 'Delete a custom role (blocked if users are assigned or system role)' })
+  async deleteRole(@Param('id', ParseIntPipe) id: number) {
+    return this.permissionsService.deleteRole(id);
   }
 }

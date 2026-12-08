@@ -38,4 +38,10 @@ export class UserProfileResponseDto {
 
   @ApiProperty({ example: false })
   photo_change_used: boolean;
+
+  @ApiProperty({ example: ['roaming.punch', 'tracking.use'], type: [String] })
+  permissions: string[];
+
+  @ApiProperty({ example: false })
+  evidence_capture_enabled: boolean;
 }

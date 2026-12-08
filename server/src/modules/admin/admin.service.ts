@@ -26,6 +26,7 @@ import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
 import { AdminAuditPunchDto, AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
 import { UpdateAppVersionDto } from './dto/update-app-version.dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { PermissionsService } from '../permissions/permissions.service';
 
 @Injectable()
 export class AdminService {
@@ -40,7 +41,71 @@ export class AdminService {
     private readonly punchRepository: Repository<AttendancePunchEntity>,
     @InjectRepository(UserPhotoEntity)
     private readonly photoRepository: Repository<UserPhotoEntity>,
+    private readonly permissionsService: PermissionsService,
   ) {}
+
+  private async validateRoleChange(
+    nextRoleRaw: string,
+    existingUser: UserEntity | null,
+    caller?: AuthenticatedUser,
+  ): Promise<string> {
+    const nextRole = nextRoleRaw.trim().toUpperCase();
+    const exists = await this.permissionsService.roleExists(nextRole);
+    if (!exists) {
+      throw new BadRequestException({
+        code: 'ROLE_NOT_FOUND',
+        message: `Role '${nextRole}' does not exist.`,
+      });
+    }
+
+    if (nextRole === UserRole.SUPER_ADMIN && caller?.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only a SUPER_ADMIN can assign the SUPER_ADMIN role.',
+      });
+    }
+
+    if (caller?.role === UserRole.SUPERVISOR) {
+      if (nextRole === UserRole.ADMIN || nextRole === UserRole.SUPER_ADMIN) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'Supervisors cannot assign ADMIN or SUPER_ADMIN roles.',
+        });
+      }
+      if (
+        existingUser &&
+        (existingUser.role === UserRole.ADMIN || existingUser.role === UserRole.SUPER_ADMIN)
+      ) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'Supervisors cannot modify ADMIN or SUPER_ADMIN accounts.',
+        });
+      }
+    }
+
+    if (
+      existingUser &&
+      existingUser.role === UserRole.SUPER_ADMIN &&
+      nextRole !== UserRole.SUPER_ADMIN
+    ) {
+      await this.ensureNotLastSuperAdmin(existingUser);
+    }
+
+    return nextRole;
+  }
+
+  private async ensureNotLastSuperAdmin(user: UserEntity): Promise<void> {
+    if (user.role !== UserRole.SUPER_ADMIN) return;
+    const count = await this.userRepository.count({
+      where: { role: UserRole.SUPER_ADMIN, status: UserStatus.ACTIVE },
+    });
+    if (count <= 1) {
+      throw new ConflictException({
+        code: 'LAST_SUPER_ADMIN',
+        message: 'Cannot demote, deactivate, or delete the last remaining SUPER_ADMIN.',
+      });
+    }
+  }
 
   private async getAccessibleSiteCodes(caller?: AuthenticatedUser): Promise<Set<string> | null> {
     if (!caller || caller.role !== UserRole.SUPERVISOR) {
@@ -370,13 +435,13 @@ export class AdminService {
       });
     }
 
+    const resolvedRole = await this.validateRoleChange(
+      dto.role || UserRole.EMPLOYEE,
+      null,
+      caller,
+    );
+
     if (caller && caller.role === UserRole.SUPERVISOR) {
-      if (dto.role === UserRole.ADMIN) {
-        throw new ForbiddenException({
-          code: 'FORBIDDEN',
-          message: 'Supervisors cannot create ADMIN accounts.',
-        });
-      }
       const accessible = await this.getAccessibleSiteCodes(caller);
       const targetSites = dto.site_codes && dto.site_codes.length > 0
         ? dto.site_codes
@@ -408,7 +473,7 @@ export class AdminService {
       userId: dto.user_id.trim(),
       name: dto.name.trim(),
       passwordHash,
-      role: dto.role || UserRole.EMPLOYEE,
+      role: resolvedRole,
       siteCode: siteCode,
       status: UserStatus.ACTIVE,
       photoChangeUsed: false,
@@ -562,21 +627,7 @@ export class AdminService {
     }
 
     if (dto.role) {
-      if (caller && caller.role === UserRole.SUPERVISOR) {
-        if (dto.role === UserRole.ADMIN) {
-          throw new ForbiddenException({
-            code: 'FORBIDDEN',
-            message: 'Supervisors cannot promote users to ADMIN.',
-          });
-        }
-        if (user.role === UserRole.ADMIN) {
-          throw new ForbiddenException({
-            code: 'FORBIDDEN',
-            message: 'Supervisors cannot change ADMIN accounts.',
-          });
-        }
-      }
-      user.role = dto.role;
+      user.role = await this.validateRoleChange(dto.role, user, caller);
     }
 
     if (dto.site_code || (dto.site_codes && dto.site_codes.length > 0)) {
@@ -650,7 +701,7 @@ export class AdminService {
     };
   }
 
-  async updateUserRole(userId: string, role: UserRole, caller?: AuthenticatedUser): Promise<AdminUserDto> {
+  async updateUserRole(userId: string, role: string, caller?: AuthenticatedUser): Promise<AdminUserDto> {
     const user = await this.userRepository.findOne({ where: { userId } });
     if (!user) {
       throw new NotFoundException({
@@ -659,22 +710,7 @@ export class AdminService {
       });
     }
 
-    if (caller && caller.role === UserRole.SUPERVISOR) {
-      if (role === UserRole.ADMIN) {
-        throw new ForbiddenException({
-          code: 'FORBIDDEN',
-          message: 'Supervisors cannot promote users to ADMIN.',
-        });
-      }
-      if (user.role === UserRole.ADMIN) {
-        throw new ForbiddenException({
-          code: 'FORBIDDEN',
-          message: 'Supervisors cannot change ADMIN accounts.',
-        });
-      }
-    }
-
-    user.role = role;
+    user.role = await this.validateRoleChange(role, user, caller);
     const saved = await this.userRepository.save(user);
 
     const site = await this.officeConfigRepository.findOne({
@@ -748,11 +784,13 @@ export class AdminService {
       });
     }
 
+    await this.ensureNotLastSuperAdmin(user);
+
     if (caller && caller.role === UserRole.SUPERVISOR) {
-      if (user.role === UserRole.ADMIN) {
+      if (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) {
         throw new ForbiddenException({
           code: 'FORBIDDEN',
-          message: 'Supervisors cannot delete ADMIN accounts.',
+          message: 'Supervisors cannot delete ADMIN or SUPER_ADMIN accounts.',
         });
       }
       const accessible = await this.getAccessibleSiteCodes(caller);

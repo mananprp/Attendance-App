@@ -6,6 +6,7 @@ import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service';
 import { UserEntity, UserStatus } from '../../database/entities/user.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
+import { PermissionsService } from '../permissions/permissions.service';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -47,6 +48,12 @@ describe('AuthService', () => {
         {
           provide: JwtService,
           useValue: jwtService,
+        },
+        {
+          provide: PermissionsService,
+          useValue: {
+            resolveRoleAccess: jest.fn().mockResolvedValue({ permissions: [], captureEvidence: false }),
+          },
         },
       ],
     }).compile();

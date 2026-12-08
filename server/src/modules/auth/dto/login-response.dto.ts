@@ -7,7 +7,7 @@ export class UserProfileDto {
   @ApiProperty({ example: 'Alice Sharma' })
   display_name: string;
 
-  @ApiProperty({ example: 'EMPLOYEE', enum: ['ADMIN', 'EMPLOYEE'] })
+  @ApiProperty({ example: 'EMPLOYEE' })
   role: string;
 
   @ApiProperty({ example: 'DEFAULT_OFFICE' })
@@ -27,6 +27,12 @@ export class UserProfileDto {
     nullable: true,
   })
   active_photo_hash: string | null;
+
+  @ApiProperty({ example: ['roaming.punch', 'tracking.use'], type: [String] })
+  permissions: string[];
+
+  @ApiProperty({ example: false })
+  evidence_capture_enabled: boolean;
 }
 
 export class LoginResponseDto {

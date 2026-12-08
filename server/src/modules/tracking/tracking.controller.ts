@@ -17,7 +17,8 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { AdminGuard } from '../../common/guards/admin.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import {
   CurrentUser,
   AuthenticatedUser,
@@ -28,12 +29,13 @@ import { FinishTrackingSessionDto } from './dto/finish-tracking-session.dto';
 
 @ApiTags('tracking')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller()
 export class TrackingController {
   constructor(private readonly trackingService: TrackingService) {}
 
   @Post('tracking/sessions/start')
+  @RequirePermissions('tracking.use')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Start a new field tracking session' })
   @ApiResponse({ status: 200, description: 'Tracking session initialized' })
@@ -45,6 +47,7 @@ export class TrackingController {
   }
 
   @Post('tracking/sessions/:id/finish')
+  @RequirePermissions('tracking.use')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Finish tracking session and upload route points and stops' })
   @ApiResponse({ status: 200, description: 'Tracking session finished successfully' })
@@ -57,6 +60,7 @@ export class TrackingController {
   }
 
   @Get('tracking/sessions/my')
+  @RequirePermissions('tracking.use')
   @ApiOperation({ summary: 'Get recent tracking sessions for the current user' })
   @ApiResponse({ status: 200, description: 'List of tracking sessions' })
   async getMySessions(@CurrentUser() user: AuthenticatedUser) {
@@ -64,6 +68,7 @@ export class TrackingController {
   }
 
   @Get('tracking/sessions/:id')
+  @RequirePermissions('tracking.use')
   @ApiOperation({ summary: 'Get tracking session details with route points' })
   @ApiResponse({ status: 200, description: 'Session details with points and stops' })
   async getSessionDetails(
@@ -76,7 +81,7 @@ export class TrackingController {
   // --- ADMIN ENDPOINTS ---
 
   @Get('admin/tracking/sessions')
-  @UseGuards(AdminGuard)
+  @RequirePermissions('tracking.view')
   @ApiOperation({ summary: 'Get all tracking sessions for admin overview' })
   @ApiQuery({ name: 'userId', required: false, type: String })
   @ApiResponse({ status: 200, description: 'List of sessions with user details' })
@@ -88,7 +93,7 @@ export class TrackingController {
   }
 
   @Get('admin/tracking/sessions/:id')
-  @UseGuards(AdminGuard)
+  @RequirePermissions('tracking.view')
   @ApiOperation({ summary: 'Get full route and stops of a session for admin map review' })
   @ApiResponse({ status: 200, description: 'Session details with full coordinate trail' })
   async getAdminSessionDetails(

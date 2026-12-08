@@ -9,6 +9,7 @@ import { AttendanceModule } from './modules/attendance/attendance.module';
 import { ModelsModule } from './modules/models/models.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
+import { PermissionsModule } from './modules/permissions/permissions.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -18,6 +19,7 @@ import { AppService } from './app.service';
       isGlobal: true,
     }),
     TypeOrmModule.forRoot(getDatabaseConfig()),
+    PermissionsModule,
     AuthModule,
     AppConfigModule,
     UsersModule,

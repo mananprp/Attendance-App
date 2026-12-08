@@ -16,6 +16,7 @@ import {
   PhotoDetailResponseDto,
 } from './dto/photo-response.dto';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
+import { PermissionsService } from '../permissions/permissions.service';
 
 function validateAndDetectImageType(file: Express.Multer.File): { mimeType: string } {
   if (!file || !file.buffer) {
@@ -68,6 +69,7 @@ export class UsersService {
     private readonly userSiteRepository: Repository<UserSiteEntity>,
     @InjectRepository(OfficeConfigEntity)
     private readonly officeConfigRepository: Repository<OfficeConfigEntity>,
+    private readonly permissionsService: PermissionsService,
   ) {}
 
   async getUserProfile(userId: string): Promise<UserProfileResponseDto> {
@@ -101,6 +103,8 @@ export class UsersService {
       order: { version: 'DESC' },
     });
 
+    const access = await this.permissionsService.resolveRoleAccess(user.role);
+
     return {
       user_id: user.userId,
       name: user.name,
@@ -112,6 +116,8 @@ export class UsersService {
       photo_version: activePhoto?.version,
       photo_hash: activePhoto?.hash,
       photo_change_used: user.photoChangeUsed,
+      permissions: access.permissions,
+      evidence_capture_enabled: access.captureEvidence,
     };
   }
 

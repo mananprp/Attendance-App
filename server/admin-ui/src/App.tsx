@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { api, getStoredUser, getAuthToken, setOnUnauthorized } from './api';
-import { AuthSession, AdminSite } from './types';
+import { api, getStoredUser, getAuthToken, saveSession, setOnUnauthorized } from './api';
+import { AdminTab, AuthSession, AdminSite, hasPermission } from './types';
 import { LoginPage } from './components/LoginPage';
 import { Navbar } from './components/Navbar';
 import { PunchesView } from './components/PunchesView';
@@ -8,6 +8,26 @@ import { UsersView } from './components/UsersView';
 import { SitesView } from './components/SitesView';
 import { TrackingView } from './components/TrackingView';
 import { AuditView } from './components/AuditView';
+import { SettingsView } from './components/SettingsView';
+
+function isTabAllowed(user: AuthSession['user'], tab: AdminTab): boolean {
+  switch (tab) {
+    case 'punches':
+      return hasPermission(user, 'attendance.view') || hasPermission(user, 'punches.view');
+    case 'users':
+      return hasPermission(user, 'users.manage');
+    case 'sites':
+      return hasPermission(user, 'sites.manage');
+    case 'tracking':
+      return hasPermission(user, 'tracking.view');
+    case 'audit':
+      return hasPermission(user, 'audit.view');
+    case 'settings':
+      return hasPermission(user, 'settings.manage') || hasPermission(user, 'roles.manage');
+    default:
+      return false;
+  }
+}
 
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => {
@@ -16,7 +36,7 @@ export function App() {
     return token && user ? { token, user } : null;
   });
 
-  const [activeTab, setActiveTab] = useState<'punches' | 'users' | 'sites' | 'tracking' | 'audit'>('punches');
+  const [activeTab, setActiveTab] = useState<AdminTab>('punches');
   const [sites, setSites] = useState<AdminSite[]>([]);
 
   useEffect(() => {
@@ -24,6 +44,30 @@ export function App() {
       setSession(null);
     });
   }, []);
+
+  useEffect(() => {
+    if (!session?.token) return;
+    api
+      .getMe()
+      .then((me) => {
+        const updated: AuthSession = {
+          token: session.token,
+          user: {
+            userId: me.user_id,
+            name: me.name,
+            role: me.role,
+            siteCode: me.site_code,
+            permissions: me.permissions,
+            evidence_capture_enabled: me.evidence_capture_enabled,
+          },
+        };
+        saveSession(updated);
+        setSession(updated);
+      })
+      .catch(() => {
+        // Handled by 401 interceptor if token expired
+      });
+  }, [session?.token]);
 
   const loadSites = async () => {
     try {
@@ -36,9 +80,15 @@ export function App() {
 
   useEffect(() => {
     if (session) {
-      loadSites();
-      if (session.user.role !== 'ADMIN' && activeTab === 'audit') {
-        setActiveTab('punches');
+      if (hasPermission(session.user, 'sites.manage')) {
+        loadSites();
+      }
+      if (!isTabAllowed(session.user, activeTab)) {
+        const order: AdminTab[] = ['punches', 'users', 'sites', 'tracking', 'audit', 'settings'];
+        const nextTab = order.find((t) => isTabAllowed(session.user, t)) || 'punches';
+        if (nextTab !== activeTab) {
+          setActiveTab(nextTab);
+        }
       }
     }
   }, [session, activeTab]);
@@ -57,13 +107,22 @@ export function App() {
       />
 
       <main className="main-content" style={{ flex: 1 }}>
-        {activeTab === 'punches' && <PunchesView sites={sites} session={session} />}
-        {activeTab === 'users' && <UsersView sites={sites} />}
-        {activeTab === 'sites' && (
-          <SitesView sites={sites} onRefreshSites={loadSites} isAdmin={session.user.role === 'ADMIN'} />
+        {activeTab === 'punches' && isTabAllowed(session.user, 'punches') && (
+          <PunchesView sites={sites} session={session} />
         )}
-        {activeTab === 'tracking' && <TrackingView />}
-        {activeTab === 'audit' && session.user.role === 'ADMIN' && <AuditView sites={sites} />}
+        {activeTab === 'users' && isTabAllowed(session.user, 'users') && (
+          <UsersView sites={sites} currentUser={session.user} />
+        )}
+        {activeTab === 'sites' && isTabAllowed(session.user, 'sites') && (
+          <SitesView sites={sites} onRefreshSites={loadSites} />
+        )}
+        {activeTab === 'tracking' && isTabAllowed(session.user, 'tracking') && <TrackingView />}
+        {activeTab === 'audit' && isTabAllowed(session.user, 'audit') && (
+          <AuditView sites={sites} />
+        )}
+        {activeTab === 'settings' && isTabAllowed(session.user, 'settings') && (
+          <SettingsView session={session} />
+        )}
       </main>
     </div>
   );

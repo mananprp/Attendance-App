@@ -1,12 +1,12 @@
 import React from 'react';
-import { AuthSession } from '../types';
+import { AdminTab, AuthSession, hasPermission } from '../types';
 import { clearSession } from '../api';
-import { Building2, Users, Clock, LogOut, Shield, Navigation, ShieldAlert } from 'lucide-react';
+import { Building2, Users, Clock, LogOut, Shield, Navigation, ShieldAlert, Settings } from 'lucide-react';
 
 interface NavbarProps {
   session: AuthSession;
-  activeTab: 'punches' | 'users' | 'sites' | 'tracking' | 'audit';
-  onSelectTab: (tab: 'punches' | 'users' | 'sites' | 'tracking' | 'audit') => void;
+  activeTab: AdminTab;
+  onSelectTab: (tab: AdminTab) => void;
   onLogout: () => void;
 }
 
@@ -15,6 +15,15 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
     clearSession();
     onLogout();
   };
+
+  const canPunches =
+    hasPermission(session.user, 'attendance.view') || hasPermission(session.user, 'punches.view');
+  const canUsers = hasPermission(session.user, 'users.manage');
+  const canSites = hasPermission(session.user, 'sites.manage');
+  const canTracking = hasPermission(session.user, 'tracking.view');
+  const canAudit = hasPermission(session.user, 'audit.view');
+  const canSettings =
+    hasPermission(session.user, 'settings.manage') || hasPermission(session.user, 'roles.manage');
 
   return (
     <header className="navbar">
@@ -38,41 +47,58 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
         </div>
 
         <nav className="nav-tabs">
-          <button
-            className={`nav-tab ${activeTab === 'punches' ? 'active' : ''}`}
-            onClick={() => onSelectTab('punches')}
-          >
-            <Clock size={18} />
-            <span>Daily Attendance</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'users' ? 'active' : ''}`}
-            onClick={() => onSelectTab('users')}
-          >
-            <Users size={18} />
-            <span>Employees</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'sites' ? 'active' : ''}`}
-            onClick={() => onSelectTab('sites')}
-          >
-            <Building2 size={18} />
-            <span>Office Sites</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'tracking' ? 'active' : ''}`}
-            onClick={() => onSelectTab('tracking')}
-          >
-            <Navigation size={18} />
-            <span>Field Tracking</span>
-          </button>
-          {session.user.role === 'ADMIN' && (
+          {canPunches && (
+            <button
+              className={`nav-tab ${activeTab === 'punches' ? 'active' : ''}`}
+              onClick={() => onSelectTab('punches')}
+            >
+              <Clock size={18} />
+              <span>Daily Attendance</span>
+            </button>
+          )}
+          {canUsers && (
+            <button
+              className={`nav-tab ${activeTab === 'users' ? 'active' : ''}`}
+              onClick={() => onSelectTab('users')}
+            >
+              <Users size={18} />
+              <span>Employees</span>
+            </button>
+          )}
+          {canSites && (
+            <button
+              className={`nav-tab ${activeTab === 'sites' ? 'active' : ''}`}
+              onClick={() => onSelectTab('sites')}
+            >
+              <Building2 size={18} />
+              <span>Office Sites</span>
+            </button>
+          )}
+          {canTracking && (
+            <button
+              className={`nav-tab ${activeTab === 'tracking' ? 'active' : ''}`}
+              onClick={() => onSelectTab('tracking')}
+            >
+              <Navigation size={18} />
+              <span>Field Tracking</span>
+            </button>
+          )}
+          {canAudit && (
             <button
               className={`nav-tab ${activeTab === 'audit' ? 'active' : ''}`}
               onClick={() => onSelectTab('audit')}
             >
               <ShieldAlert size={18} />
               <span>Audit Trail</span>
+            </button>
+          )}
+          {canSettings && (
+            <button
+              className={`nav-tab ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => onSelectTab('settings')}
+            >
+              <Settings size={18} />
+              <span>Settings</span>
             </button>
           )}
         </nav>

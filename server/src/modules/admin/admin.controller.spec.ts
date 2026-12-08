@@ -1,13 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException } from '@nestjs/common';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { PermissionsService } from '../permissions/permissions.service';
+import { PERMISSIONS_KEY } from '../../common/decorators/require-permissions.decorator';
 import { UserRole } from '../../database/entities/user.entity';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
 describe('AdminController', () => {
   let controller: AdminController;
   let adminService: Partial<Record<keyof AdminService, jest.Mock>>;
+  let permissionsService: Partial<Record<keyof PermissionsService, jest.Mock>>;
 
   beforeEach(async () => {
     adminService = {
@@ -15,111 +17,87 @@ describe('AdminController', () => {
       getAuditPunches: jest.fn().mockResolvedValue({ total: 0, items: [] }),
       exportAuditPunchesCsv: jest.fn().mockResolvedValue(''),
       getAllAttendance: jest.fn().mockResolvedValue([]),
+      getAppVersionConfig: jest.fn().mockResolvedValue({ latest_version_code: 1 }),
+      updateAppVersionConfig: jest.fn().mockResolvedValue({ latest_version_code: 2 }),
+    };
+
+    permissionsService = {
+      getCatalog: jest.fn().mockReturnValue([]),
+      listRoles: jest.fn().mockResolvedValue([]),
+      createRole: jest.fn().mockResolvedValue({ id: 5, name: 'AUDITOR' }),
+      updateRole: jest.fn().mockResolvedValue({ id: 5, name: 'AUDITOR' }),
+      deleteRole: jest.fn().mockResolvedValue({ success: true, message: 'Deleted' }),
+      hasPermissions: jest.fn().mockResolvedValue(true),
     };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AdminController],
       providers: [
-        {
-          provide: AdminService,
-          useValue: adminService,
-        },
+        { provide: AdminService, useValue: adminService },
+        { provide: PermissionsService, useValue: permissionsService },
       ],
     }).compile();
 
     controller = module.get<AdminController>(AdminController);
   });
 
-  describe('getFlaggedPunches', () => {
-    it('throws ForbiddenException when caller is SUPERVISOR', async () => {
-      const supervisorUser: AuthenticatedUser = {
-        userId: 'SUP001',
-        role: UserRole.SUPERVISOR,
-        siteCode: 'OFFICE_A',
-      };
-
-      await expect(
-        controller.getFlaggedPunches('2026-11-23', supervisorUser),
-      ).rejects.toThrow(ForbiddenException);
-
-      expect(adminService.getFlaggedPunches).not.toHaveBeenCalled();
+  describe('permission metadata', () => {
+    it('requires audit.view on audit endpoints', () => {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.getFlaggedPunches)).toEqual(['audit.view']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.getAuditPunches)).toEqual(['audit.view']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.exportAuditPunchesCsv)).toEqual(['audit.view']);
     });
 
-    it('throws ForbiddenException when caller is EMPLOYEE', async () => {
-      const employeeUser: AuthenticatedUser = {
-        userId: 'EMP001',
-        role: UserRole.EMPLOYEE,
-        siteCode: 'OFFICE_A',
-      };
-
-      await expect(
-        controller.getFlaggedPunches('2026-11-23', employeeUser),
-      ).rejects.toThrow(ForbiddenException);
-
-      expect(adminService.getFlaggedPunches).not.toHaveBeenCalled();
+    it('requires settings.manage on app-version endpoints', () => {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.getAppVersionConfig)).toEqual(['settings.manage']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.updateAppVersionConfig)).toEqual(['settings.manage']);
     });
 
-    it('allows ADMIN caller and calls adminService.getFlaggedPunches', async () => {
-      const adminUser: AuthenticatedUser = {
-        userId: 'ADMIN001',
-        role: UserRole.ADMIN,
-      };
-
-      const mockData = [
-        {
-          punch_uuid: 'punch-1',
-          user_id: 'EMP001',
-          user_name: 'Employee One',
-          date_local: '2026-11-23',
-          type: 'IN',
-          punch_time_utc: new Date().toISOString(),
-          match_score: 0.88,
-          match_score_raw: 0.48,
-          frame_scores: '0.48,0.46',
-          app_version: '1.0.1',
-          ref_user_id: 'EMP001',
-          ref_photo_hash: 'hash123',
-          ref_photo_version: 1,
-          review_flags: ['FLAG_MARGINAL'],
-        },
-      ];
-
-      (adminService.getFlaggedPunches as jest.Mock).mockResolvedValue(mockData);
-
-      const result = await controller.getFlaggedPunches('2026-11-23', adminUser);
-
-      expect(result).toEqual(mockData);
-      expect(adminService.getFlaggedPunches).toHaveBeenCalledWith('2026-11-23', adminUser);
+    it('requires roles.manage on role mutation endpoints and users.manage on listRoles', () => {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.getPermissions)).toEqual(['roles.manage']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.listRoles)).toEqual(['users.manage']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.createRole)).toEqual(['roles.manage']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.updateRole)).toEqual(['roles.manage']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, AdminController.prototype.deleteRole)).toEqual(['roles.manage']);
     });
   });
 
-  describe('getAuditPunches', () => {
-    it('throws ForbiddenException when caller is SUPERVISOR', async () => {
-      const supervisorUser: AuthenticatedUser = {
-        userId: 'SUP001',
-        role: UserRole.SUPERVISOR,
-        siteCode: 'OFFICE_A',
-      };
+  describe('delegation', () => {
+    it('delegates getFlaggedPunches to adminService', async () => {
+      const superAdmin: AuthenticatedUser = { userId: 'EMP2001', role: UserRole.SUPER_ADMIN };
+      const mockData = [{ punch_uuid: 'punch-1' }];
+      (adminService.getFlaggedPunches as jest.Mock).mockResolvedValue(mockData);
 
-      await expect(
-        controller.getAuditPunches({}, supervisorUser),
-      ).rejects.toThrow(ForbiddenException);
-
-      expect(adminService.getAuditPunches).not.toHaveBeenCalled();
+      const result = await controller.getFlaggedPunches('2026-11-23', superAdmin);
+      expect(result).toEqual(mockData);
+      expect(adminService.getFlaggedPunches).toHaveBeenCalledWith('2026-11-23', superAdmin);
     });
 
-    it('allows ADMIN caller and delegates to adminService.getAuditPunches', async () => {
-      const adminUser: AuthenticatedUser = {
-        userId: 'ADMIN001',
-        role: UserRole.ADMIN,
-      };
+    it('delegates getAuditPunches to adminService', async () => {
+      const superAdmin: AuthenticatedUser = { userId: 'EMP2001', role: UserRole.SUPER_ADMIN };
       const expected = { total: 1, items: [] };
       (adminService.getAuditPunches as jest.Mock).mockResolvedValue(expected);
 
-      const result = await controller.getAuditPunches({ user_id: 'EMP001' }, adminUser);
-
+      const result = await controller.getAuditPunches({ user_id: 'EMP001' }, superAdmin);
       expect(result).toEqual(expected);
-      expect(adminService.getAuditPunches).toHaveBeenCalledWith({ user_id: 'EMP001' }, adminUser);
+      expect(adminService.getAuditPunches).toHaveBeenCalledWith({ user_id: 'EMP001' }, superAdmin);
+    });
+
+    it('delegates role endpoints to permissionsService', async () => {
+      await controller.getPermissions();
+      await controller.listRoles();
+      await controller.createRole({ name: 'AUDITOR', permissions: ['audit.view'] });
+      await controller.updateRole(5, { description: 'Updated' });
+      await controller.deleteRole(5);
+
+      expect(permissionsService.getCatalog).toHaveBeenCalled();
+      expect(permissionsService.listRoles).toHaveBeenCalled();
+      expect(permissionsService.createRole).toHaveBeenCalledWith({
+        name: 'AUDITOR',
+        permissions: ['audit.view'],
+      });
+      expect(permissionsService.updateRole).toHaveBeenCalledWith(5, { description: 'Updated' });
+      expect(permissionsService.deleteRole).toHaveBeenCalledWith(5);
     });
   });
 });

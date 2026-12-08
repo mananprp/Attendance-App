@@ -18,6 +18,7 @@ export enum UserStatus {
 }
 
 export enum UserRole {
+  SUPER_ADMIN = 'SUPER_ADMIN',
   ADMIN = 'ADMIN',
   SUPERVISOR = 'SUPERVISOR',
   EMPLOYEE = 'EMPLOYEE',
@@ -37,10 +38,10 @@ export class UserEntity {
   @Column({
     name: 'role',
     type: 'varchar',
-    length: 16,
+    length: 64,
     default: UserRole.EMPLOYEE,
   })
-  role: UserRole;
+  role: string;
 
   @Column({
     name: 'site_code',

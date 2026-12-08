@@ -12,6 +12,7 @@ import { UserEntity, UserStatus } from '../../database/entities/user.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
 import { LoginRequestDto } from './dto/login-request.dto';
 import { LoginResponseDto } from './dto/login-response.dto';
+import { PermissionsService } from '../permissions/permissions.service';
 
 interface RateLimitRecord {
   count: number;
@@ -30,6 +31,7 @@ export class AuthService {
     @InjectRepository(UserPhotoEntity)
     private readonly photoRepository: Repository<UserPhotoEntity>,
     private readonly jwtService: JwtService,
+    private readonly permissionsService: PermissionsService,
   ) {}
 
   private checkRateLimit(key: string) {
@@ -106,6 +108,7 @@ export class AuthService {
     };
 
     const token = this.jwtService.sign(payload);
+    const access = await this.permissionsService.resolveRoleAccess(user.role);
 
     return {
       token,
@@ -118,6 +121,8 @@ export class AuthService {
         has_photo: !!activePhoto,
         active_photo_version: activePhoto ? activePhoto.version : null,
         active_photo_hash: activePhoto ? activePhoto.hash : null,
+        permissions: access.permissions,
+        evidence_capture_enabled: access.captureEvidence,
       },
     };
   }

@@ -8,7 +8,20 @@ import {
   AdminAuditFilter,
   AdminAuditResponse,
   AppVersionConfig,
+  PermissionDefinition,
+  RoleDto,
 } from './types';
+
+const ADMIN_UI_PERMISSIONS = [
+  'attendance.view',
+  'punches.view',
+  'users.manage',
+  'sites.manage',
+  'tracking.view',
+  'audit.view',
+  'settings.manage',
+  'roles.manage',
+];
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'https://attendance.pess.co.in/v1';
 
@@ -50,7 +63,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers,
   });
 
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     if (endpoint !== '/auth/login') {
       clearSession();
       if (onUnauthorizedHandler) {
@@ -80,8 +93,15 @@ export const api = {
     }
 
     const rawUser = res.user || {};
-    if (rawUser.role !== 'ADMIN' && rawUser.role !== 'SUPERVISOR') {
-      throw new Error('Access denied: Account does not have administrator or supervisor privileges.');
+    const permissions: string[] = Array.isArray(rawUser.permissions) ? rawUser.permissions : [];
+    const hasAdminAccess =
+      rawUser.role === 'SUPER_ADMIN' ||
+      permissions.some((p) => ADMIN_UI_PERMISSIONS.includes(p)) ||
+      (!Array.isArray(rawUser.permissions) &&
+        (rawUser.role === 'ADMIN' || rawUser.role === 'SUPERVISOR'));
+
+    if (!hasAdminAccess) {
+      throw new Error('Access denied: Account does not have admin portal permissions.');
     }
 
     const session: AuthSession = {
@@ -91,11 +111,24 @@ export const api = {
         name: rawUser.display_name || rawUser.name || rawUser.user_id,
         role: rawUser.role,
         siteCode: rawUser.site_code || rawUser.siteCode,
+        permissions,
+        evidence_capture_enabled: Boolean(rawUser.evidence_capture_enabled),
       },
     };
 
     saveSession(session);
     return session;
+  },
+
+  async getMe(): Promise<{
+    user_id: string;
+    name: string;
+    role: string;
+    site_code: string;
+    permissions: string[];
+    evidence_capture_enabled: boolean;
+  }> {
+    return request('/users/me');
   },
 
   async getPunches(filter: {
@@ -310,7 +343,7 @@ export const api = {
     user_id: string;
     name: string;
     password: string;
-    role?: 'EMPLOYEE' | 'SUPERVISOR' | 'ADMIN';
+    role?: string;
     site_code?: string;
     site_codes?: string[];
   }): Promise<AdminUser> {
@@ -322,7 +355,7 @@ export const api = {
 
   async updateUser(userId: string, data: {
     name?: string;
-    role?: 'EMPLOYEE' | 'SUPERVISOR' | 'ADMIN';
+    role?: string;
     site_code?: string;
     site_codes?: string[];
   }): Promise<AdminUser> {
@@ -339,7 +372,7 @@ export const api = {
     });
   },
 
-  async updateUserRole(userId: string, role: 'EMPLOYEE' | 'SUPERVISOR' | 'ADMIN'): Promise<AdminUser> {
+  async updateUserRole(userId: string, role: string): Promise<AdminUser> {
     return request<AdminUser>(`/admin/users/${userId}/role`, {
       method: 'PATCH',
       body: JSON.stringify({ role }),
@@ -421,5 +454,45 @@ export const api = {
 
   async getTrackingSessionDetails(sessionId: string): Promise<import('./types').TrackingSessionDetails> {
     return request<import('./types').TrackingSessionDetails>(`/admin/tracking/sessions/${sessionId}`);
+  },
+
+  async getPermissions(): Promise<PermissionDefinition[]> {
+    return request<PermissionDefinition[]>('/admin/permissions');
+  },
+
+  async getRoles(): Promise<RoleDto[]> {
+    return request<RoleDto[]>('/admin/roles');
+  },
+
+  async createRole(data: {
+    name: string;
+    description?: string;
+    capture_evidence?: boolean;
+    permissions: string[];
+  }): Promise<RoleDto> {
+    return request<RoleDto>('/admin/roles', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateRole(
+    id: number,
+    data: {
+      description?: string;
+      capture_evidence?: boolean;
+      permissions?: string[];
+    },
+  ): Promise<RoleDto> {
+    return request<RoleDto>(`/admin/roles/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteRole(id: number): Promise<{ success: boolean; message: string }> {
+    return request<{ success: boolean; message: string }>(`/admin/roles/${id}`, {
+      method: 'DELETE',
+    });
   },
 };

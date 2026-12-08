@@ -7,6 +7,7 @@ import { UserEntity } from '../../database/entities/user.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
+import { PermissionsService } from '../permissions/permissions.service';
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -86,6 +87,12 @@ describe('UsersService', () => {
         {
           provide: getRepositoryToken(OfficeConfigEntity),
           useValue: officeConfigRepo,
+        },
+        {
+          provide: PermissionsService,
+          useValue: {
+            resolveRoleAccess: jest.fn().mockResolvedValue({ permissions: [], captureEvidence: false }),
+          },
         },
       ],
     }).compile();

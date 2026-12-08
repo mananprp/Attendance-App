@@ -1,26 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import { api, getStoredUser } from '../api';
-import { AdminUser, AdminSite } from '../types';
+import { AdminUser, AdminSite, AuthSession, RoleDto } from '../types';
 import { UserPlus, Shield, User, MapPin, RefreshCw, X, Key, Trash2, CheckCircle, AlertCircle, Camera, UserCheck, Edit2 } from 'lucide-react';
 
 interface UsersViewProps {
   sites: AdminSite[];
+  currentUser?: AuthSession['user'];
 }
 
-export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
+export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: currentUserProp }) => {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [roles, setRoles] = useState<RoleDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [currentUser, setCurrentUser] = useState(getStoredUser());
+  const [currentUser, setCurrentUser] = useState(currentUserProp || getStoredUser());
   const isSupervisor = currentUser?.role === 'SUPERVISOR';
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
 
   // Create User Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newUserId, setNewUserId] = useState('');
   const [newName, setNewName] = useState('');
   const [newPassword, setNewPassword] = useState('Password@123');
-  const [newRole, setNewRole] = useState<'EMPLOYEE' | 'SUPERVISOR' | 'ADMIN'>('EMPLOYEE');
+  const [newRole, setNewRole] = useState<string>('EMPLOYEE');
   const [newSiteCode, setNewSiteCode] = useState('DEFAULT_OFFICE');
   const [newSiteCodes, setNewSiteCodes] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
@@ -34,13 +37,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
   // Full Edit User Modal State
   const [editingFullUser, setEditingFullUser] = useState<AdminUser | null>(null);
   const [editUserName, setEditUserName] = useState('');
-  const [editUserRole, setEditUserRole] = useState<'EMPLOYEE' | 'SUPERVISOR' | 'ADMIN'>('EMPLOYEE');
+  const [editUserRole, setEditUserRole] = useState<string>('EMPLOYEE');
   const [editUserSiteCodes, setEditUserSiteCodes] = useState<string[]>([]);
   const [savingFullUser, setSavingFullUser] = useState(false);
 
   // Edit Role Modal State
   const [roleUser, setRoleUser] = useState<AdminUser | null>(null);
-  const [selectedRole, setSelectedRole] = useState<'EMPLOYEE' | 'SUPERVISOR' | 'ADMIN'>('EMPLOYEE');
+  const [selectedRole, setSelectedRole] = useState<string>('EMPLOYEE');
   const [savingRole, setSavingRole] = useState(false);
 
   // Reset Password Modal State
@@ -84,7 +87,23 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
 
   useEffect(() => {
     loadUsers();
+    api
+      .getRoles()
+      .then((data) => setRoles(data))
+      .catch(() => {
+        // Fallback if roles endpoint unavailable
+      });
   }, []);
+
+  const assignableRoles = (
+    roles.length > 0
+      ? roles.map((r) => r.name)
+      : ['EMPLOYEE', 'SUPERVISOR', 'ADMIN']
+  ).filter((roleName) => {
+    if (roleName === 'SUPER_ADMIN' && !isSuperAdmin) return false;
+    if (isSupervisor && roleName === 'ADMIN') return false;
+    return true;
+  });
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,10 +355,10 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
                     <div style={{ fontWeight: 600 }}>{u.name}</div>
                   </td>
                   <td>
-                    <span className={`badge ${u.role === 'ADMIN' ? 'badge-admin' : (u.role === 'SUPERVISOR' ? 'badge-in-progress' : 'badge-employee')}`}>
-                      {u.role === 'ADMIN' ? (
+                    <span className={`badge ${u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? 'badge-admin' : (u.role === 'SUPERVISOR' ? 'badge-in-progress' : 'badge-employee')}`}>
+                      {u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? (
                         <>
-                          <Shield size={12} /> ADMIN
+                          <Shield size={12} /> {u.role}
                         </>
                       ) : u.role === 'SUPERVISOR' ? (
                         <>
@@ -347,7 +366,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
                         </>
                       ) : (
                         <>
-                          <User size={12} /> EMPLOYEE
+                          <User size={12} /> {u.role}
                         </>
                       )}
                     </span>
@@ -519,13 +538,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
                   <select
                     className="select"
                     value={newRole}
-                    onChange={(e) => setNewRole(e.target.value as any)}
+                    onChange={(e) => setNewRole(e.target.value)}
                   >
-                    <option value="EMPLOYEE">EMPLOYEE</option>
-                    <option value="SUPERVISOR">SUPERVISOR</option>
-                    {!isSupervisor && (
-                      <option value="ADMIN">ADMIN</option>
-                    )}
+                    {assignableRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -671,39 +690,37 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
                 <select
                   className="select"
                   value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value as any)}
+                  onChange={(e) => setSelectedRole(e.target.value)}
                   style={{ width: '100%', marginBottom: 12 }}
                 >
-                  <option value="EMPLOYEE">EMPLOYEE</option>
-                  <option value="SUPERVISOR">SUPERVISOR</option>
-                  {!isSupervisor && (
-                    <option value="ADMIN">ADMIN</option>
-                  )}
+                  {assignableRoles.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
                 </select>
 
                 <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, fontSize: '0.85rem' }}>
-                  <div style={{ fontWeight: 600, marginBottom: 6, color: 'var(--text-primary)' }}>Role Permissions Summary:</div>
-                  {selectedRole === 'EMPLOYEE' && (
-                    <div style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                      • Mark daily attendance check-in/out at assigned office site(s).<br/>
-                      • Record field trips with live GPS tracking.<br/>
-                      • View personal attendance logs and profile.
-                    </div>
-                  )}
-                  {selectedRole === 'SUPERVISOR' && (
-                    <div style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                      • All Employee features.<br/>
-                      • View staff attendance across assigned sites.<br/>
-                      • Can manage office sites and oversee on-ground operations.
-                    </div>
-                  )}
-                  {selectedRole === 'ADMIN' && (
-                    <div style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                      • Full administrator privileges across all office sites.<br/>
-                      • Create, update, and delete users and sites.<br/>
-                      • Assign user roles, reset passwords, and reset face photo verification.
-                    </div>
-                  )}
+                  <div style={{ fontWeight: 600, marginBottom: 6, color: 'var(--text-primary)' }}>Role Summary:</div>
+                  {(() => {
+                    const matchedRole = roles.find((r) => r.name === selectedRole);
+                    if (matchedRole) {
+                      return (
+                        <div style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                          {matchedRole.description || 'Custom role'}
+                          <br />
+                          <span style={{ fontSize: '0.8rem' }}>
+                            Permissions: {matchedRole.name === 'SUPER_ADMIN' ? 'All permissions' : matchedRole.permissions.join(', ') || 'None'}
+                          </span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                        Role: {selectedRole}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1030,11 +1047,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites }) => {
                   <select
                     className="select"
                     value={editUserRole}
-                    onChange={(e) => setEditUserRole(e.target.value as any)}
+                    onChange={(e) => setEditUserRole(e.target.value)}
                   >
-                    <option value="EMPLOYEE">EMPLOYEE (Standard Access)</option>
-                    <option value="SUPERVISOR">SUPERVISOR (Site Management)</option>
-                    {!isSupervisor && <option value="ADMIN">ADMIN (Full Console Access)</option>}
+                    {assignableRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

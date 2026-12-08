@@ -1,6 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsOptional, IsEnum, MinLength, IsArray } from 'class-validator';
-import { UserRole } from '../../../database/entities/user.entity';
+import { IsNotEmpty, IsString, IsOptional, MinLength, IsArray } from 'class-validator';
 
 export class CreateUserDto {
   @ApiProperty({ example: 'EMP1005', description: 'Unique alphanumeric employee ID' })
@@ -28,8 +27,8 @@ export class CreateUserDto {
   @IsOptional()
   site_codes?: string[];
 
-  @ApiPropertyOptional({ example: 'EMPLOYEE', enum: UserRole, description: 'Role' })
-  @IsEnum(UserRole)
+  @ApiPropertyOptional({ example: 'EMPLOYEE', description: 'Role name' })
+  @IsString()
   @IsOptional()
-  role?: UserRole;
+  role?: string;
 }

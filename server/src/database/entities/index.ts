@@ -8,3 +8,5 @@ export * from './attendance-day.entity';
 export * from './tracking-session.entity';
 export * from './tracking-point.entity';
 export * from './tracking-stop.entity';
+export * from './role.entity';
+export * from './role-permission.entity';

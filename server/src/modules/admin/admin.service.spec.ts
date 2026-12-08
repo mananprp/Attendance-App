@@ -7,6 +7,7 @@ import { OfficeConfigEntity } from '../../database/entities/office-config.entity
 import { AttendancePunchEntity, LocationType, PunchType, TimeSource } from '../../database/entities/attendance-punch.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { PermissionsService } from '../permissions/permissions.service';
 
 describe('AdminService - getAuditPunches', () => {
   let service: AdminService;
@@ -55,6 +56,10 @@ describe('AdminService - getAuditPunches', () => {
         { provide: getRepositoryToken(OfficeConfigEntity), useValue: officeRepo },
         { provide: getRepositoryToken(AttendancePunchEntity), useValue: punchRepo },
         { provide: getRepositoryToken(UserPhotoEntity), useValue: photoRepo },
+        {
+          provide: PermissionsService,
+          useValue: { roleExists: jest.fn().mockResolvedValue(true) },
+        },
       ],
     }).compile();
 

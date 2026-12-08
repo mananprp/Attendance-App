@@ -1,6 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsEnum, IsArray } from 'class-validator';
-import { UserRole } from '../../../database/entities/user.entity';
+import { IsOptional, IsString, IsArray } from 'class-validator';
 
 export class UpdateUserDto {
   @ApiPropertyOptional({ example: 'Rahul Sharma', description: 'Updated full employee name' })
@@ -8,10 +7,10 @@ export class UpdateUserDto {
   @IsOptional()
   name?: string;
 
-  @ApiPropertyOptional({ example: 'EMPLOYEE', enum: UserRole, description: 'Updated role' })
-  @IsEnum(UserRole)
+  @ApiPropertyOptional({ example: 'EMPLOYEE', description: 'Updated role name' })
+  @IsString()
   @IsOptional()
-  role?: UserRole;
+  role?: string;
 
   @ApiPropertyOptional({ example: 'DEFAULT_OFFICE', description: 'Primary office site ID' })
   @IsString()
