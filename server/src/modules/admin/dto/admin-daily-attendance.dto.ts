@@ -55,4 +55,17 @@ export class AdminDailyAttendanceDto {
 
   @ApiProperty({ example: 0.95, nullable: true })
   match_score_avg: number | null;
+
+  @ApiProperty({ example: 'SELF', enum: ['SELF', 'SUPERVISOR'], required: false })
+  method?: string;
+
+  @ApiProperty({
+    example: { user_id: 'SUP01', name: 'Ramesh' },
+    nullable: true,
+    required: false,
+  })
+  marked_by?: { user_id: string; name: string } | null;
+
+  @ApiProperty({ example: 2, required: false })
+  punch_count?: number;
 }

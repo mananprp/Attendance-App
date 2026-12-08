@@ -12,6 +12,11 @@ import {
   RoleDto,
   PunchEvidenceResponse,
   EvidenceSettings,
+  AttendanceSummaryMetrics,
+  DayRawPunch,
+  ManpowerDailyReport,
+  ManpowerSiteEmployeeRow,
+  ManpowerSummaryReport,
 } from './types';
 
 const ADMIN_UI_PERMISSIONS = [
@@ -165,6 +170,8 @@ export const api = {
     if (filter.site_code) params.append('site_code', filter.site_code);
     if (filter.type) params.append('type', filter.type);
     if (filter.flagged_only !== undefined) params.append('flagged_only', String(filter.flagged_only));
+    if (filter.method) params.append('method', filter.method);
+    if (filter.flag) params.append('flag', filter.flag);
     if (filter.min_raw !== undefined && filter.min_raw !== '') params.append('min_raw', filter.min_raw);
     if (filter.max_raw !== undefined && filter.max_raw !== '') params.append('max_raw', filter.max_raw);
     if (filter.limit !== undefined) params.append('limit', String(filter.limit));
@@ -183,6 +190,8 @@ export const api = {
     if (filter.site_code) params.append('site_code', filter.site_code);
     if (filter.type) params.append('type', filter.type);
     if (filter.flagged_only !== undefined) params.append('flagged_only', String(filter.flagged_only));
+    if (filter.method) params.append('method', filter.method);
+    if (filter.flag) params.append('flag', filter.flag);
     if (filter.min_raw !== undefined && filter.min_raw !== '') params.append('min_raw', filter.min_raw);
     if (filter.max_raw !== undefined && filter.max_raw !== '') params.append('max_raw', filter.max_raw);
 
@@ -280,6 +289,8 @@ export const api = {
     location_type?: string;
     shift_type?: string;
     status?: string;
+    method?: string;
+    search?: string;
   } = {}): Promise<AdminDailyAttendance[]> {
     const params = new URLSearchParams();
     if (filter.from_date) params.append('from_date', filter.from_date);
@@ -289,9 +300,40 @@ export const api = {
     if (filter.location_type) params.append('location_type', filter.location_type);
     if (filter.shift_type) params.append('shift_type', filter.shift_type);
     if (filter.status) params.append('status', filter.status);
+    if (filter.method) params.append('method', filter.method);
+    if (filter.search) params.append('search', filter.search);
 
     const query = params.toString() ? `?${params.toString()}` : '';
     return request<AdminDailyAttendance[]>(`/admin/attendance${query}`);
+  },
+
+  async getAttendanceSummary(filter: {
+    from_date?: string;
+    to_date?: string;
+    user_id?: string;
+    site_code?: string;
+    shift_type?: string;
+    status?: string;
+    method?: string;
+    search?: string;
+  } = {}): Promise<AttendanceSummaryMetrics> {
+    const params = new URLSearchParams();
+    if (filter.from_date) params.append('from_date', filter.from_date);
+    if (filter.to_date) params.append('to_date', filter.to_date);
+    if (filter.user_id) params.append('user_id', filter.user_id);
+    if (filter.site_code) params.append('site_code', filter.site_code);
+    if (filter.shift_type) params.append('shift_type', filter.shift_type);
+    if (filter.status) params.append('status', filter.status);
+    if (filter.method) params.append('method', filter.method);
+    if (filter.search) params.append('search', filter.search);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return request<AttendanceSummaryMetrics>(`/admin/attendance/summary${query}`);
+  },
+
+  async getDayPunchesForUser(userId: string, date: string): Promise<DayRawPunch[]> {
+    return request<DayRawPunch[]>(
+      `/admin/attendance/${encodeURIComponent(userId)}/${encodeURIComponent(date)}/punches`,
+    );
   },
 
   async downloadAttendanceCsv(filter: {
@@ -302,6 +344,8 @@ export const api = {
     location_type?: string;
     shift_type?: string;
     status?: string;
+    method?: string;
+    search?: string;
   } = {}): Promise<void> {
     const params = new URLSearchParams();
     if (filter.from_date) params.append('from_date', filter.from_date);
@@ -311,6 +355,8 @@ export const api = {
     if (filter.location_type) params.append('location_type', filter.location_type);
     if (filter.shift_type) params.append('shift_type', filter.shift_type);
     if (filter.status) params.append('status', filter.status);
+    if (filter.method) params.append('method', filter.method);
+    if (filter.search) params.append('search', filter.search);
 
     const query = params.toString() ? `?${params.toString()}` : '';
     const token = getAuthToken();
@@ -524,5 +570,62 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ confirm: true, mode }),
     });
+  },
+
+  async getManpowerDailyReport(paramsObj: {
+    date?: string;
+    site_codes?: string[];
+    shift?: string;
+  } = {}): Promise<ManpowerDailyReport> {
+    const params = new URLSearchParams();
+    if (paramsObj.date) params.append('date', paramsObj.date);
+    if (paramsObj.site_codes && paramsObj.site_codes.length > 0) {
+      params.append('site_codes', paramsObj.site_codes.join(','));
+    }
+    if (paramsObj.shift) params.append('shift', paramsObj.shift);
+    const q = params.toString() ? `?${params.toString()}` : '';
+    return request<ManpowerDailyReport>(`/admin/reports/manpower/daily${q}`);
+  },
+
+  async getManpowerDailySiteEmployees(
+    siteCode: string,
+    date?: string,
+  ): Promise<{ date: string; site_code: string; employees: ManpowerSiteEmployeeRow[] }> {
+    const q = date ? `?date=${encodeURIComponent(date)}` : '';
+    return request(`/admin/reports/manpower/daily/${encodeURIComponent(siteCode)}/employees${q}`);
+  },
+
+  async getManpowerSummaryReport(paramsObj: {
+    from?: string;
+    to?: string;
+    group_by?: 'day' | 'week' | 'month';
+    site_codes?: string[];
+  } = {}): Promise<ManpowerSummaryReport> {
+    const params = new URLSearchParams();
+    if (paramsObj.from) params.append('from', paramsObj.from);
+    if (paramsObj.to) params.append('to', paramsObj.to);
+    if (paramsObj.group_by) params.append('group_by', paramsObj.group_by);
+    if (paramsObj.site_codes && paramsObj.site_codes.length > 0) {
+      params.append('site_codes', paramsObj.site_codes.join(','));
+    }
+    const q = params.toString() ? `?${params.toString()}` : '';
+    return request<ManpowerSummaryReport>(`/admin/reports/manpower/summary${q}`);
+  },
+
+  async downloadReportCsv(path: string, filename: string): Promise<void> {
+    const token = getAuthToken();
+    const response = await fetch(`${API_BASE}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error('Failed to export CSV');
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   },
 };

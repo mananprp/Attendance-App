@@ -17,7 +17,9 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
   };
 
   const canPunches =
-    hasPermission(session.user, 'attendance.view') || hasPermission(session.user, 'punches.view');
+    hasPermission(session.user, 'attendance.view') ||
+    hasPermission(session.user, 'punches.view') ||
+    hasPermission(session.user, 'reports.view');
   const canUsers = hasPermission(session.user, 'users.manage');
   const canSites = hasPermission(session.user, 'sites.manage');
   const canTracking = hasPermission(session.user, 'tracking.view');
@@ -53,7 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
               onClick={() => onSelectTab('punches')}
             >
               <Clock size={18} />
-              <span>Daily Attendance</span>
+              <span>Attendance</span>
             </button>
           )}
           {canUsers && (

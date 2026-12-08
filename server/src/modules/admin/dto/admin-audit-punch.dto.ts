@@ -23,6 +23,9 @@ export interface AdminAuditPunchDto {
   margin_over_threshold: number | null;
   ref_owner_mismatch: boolean;
   ref_hash_matches_active_photo: boolean | null;
+  method: string;
+  marked_by_user_id: string | null;
+  marked_by_name: string | null;
 }
 
 export interface AdminAuditPunchesResponseDto {

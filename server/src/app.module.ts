@@ -13,6 +13,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { EvidenceModule } from './modules/evidence/evidence.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -33,6 +34,7 @@ import { AppService } from './app.service';
     AdminModule,
     TrackingModule,
     EvidenceModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

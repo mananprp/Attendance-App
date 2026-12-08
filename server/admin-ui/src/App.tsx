@@ -4,6 +4,7 @@ import { AdminTab, AuthSession, AdminSite, hasPermission } from './types';
 import { LoginPage } from './components/LoginPage';
 import { Navbar } from './components/Navbar';
 import { PunchesView } from './components/PunchesView';
+import { AttendanceView } from './components/AttendanceView';
 import { UsersView } from './components/UsersView';
 import { SitesView } from './components/SitesView';
 import { TrackingView } from './components/TrackingView';
@@ -13,7 +14,11 @@ import { SettingsView } from './components/SettingsView';
 function isTabAllowed(user: AuthSession['user'], tab: AdminTab): boolean {
   switch (tab) {
     case 'punches':
-      return hasPermission(user, 'attendance.view') || hasPermission(user, 'punches.view');
+      return (
+        hasPermission(user, 'attendance.view') ||
+        hasPermission(user, 'punches.view') ||
+        hasPermission(user, 'reports.view')
+      );
     case 'users':
       return hasPermission(user, 'users.manage');
     case 'sites':
@@ -108,7 +113,7 @@ export function App() {
 
       <main className="main-content" style={{ flex: 1 }}>
         {activeTab === 'punches' && isTabAllowed(session.user, 'punches') && (
-          <PunchesView sites={sites} session={session} />
+          <AttendanceView sites={sites} session={session} />
         )}
         {activeTab === 'users' && isTabAllowed(session.user, 'users') && (
           <UsersView sites={sites} currentUser={session.user} />

@@ -51,6 +51,7 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
   const [minRaw, setMinRaw] = useState('');
   const [maxRaw, setMaxRaw] = useState('');
   const [flagFilter, setFlagFilter] = useState('ALL');
+  const [methodFilter, setMethodFilter] = useState<'SELF' | 'SUPERVISOR' | ''>('');
 
   // Sorting
   const [sortKey, setSortKey] = useState<SortKey>('time');
@@ -100,6 +101,7 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
         site_code: siteCode || undefined,
         type: punchType || undefined,
         flagged_only: false,
+        method: methodFilter || undefined,
         min_raw: minRaw || undefined,
         max_raw: maxRaw || undefined,
         limit: PAGE_SIZE,
@@ -833,6 +835,22 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                 <option value="FLAG_MARGINAL">Marginal Score</option>
                 <option value="FLAG_REF_MISMATCH">Photo Mismatch</option>
                 <option value="FLAG_OLD_APP">Old App Version</option>
+                <option value="PROXY_PUNCH">Supervisor-Marked (PROXY_PUNCH)</option>
+              </select>
+            </div>
+          )}
+
+          {mode === 'all' && (
+            <div className="filter-group" style={{ width: 165 }}>
+              <label className="filter-label">Method</label>
+              <select
+                className="select"
+                value={methodFilter}
+                onChange={(e) => setMethodFilter(e.target.value as any)}
+              >
+                <option value="">All Methods</option>
+                <option value="SELF">Self</option>
+                <option value="SUPERVISOR">Supervisor (Proxy)</option>
               </select>
             </div>
           )}
@@ -921,6 +939,8 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                 </span>
               </th>
               <th>Captured Frames</th>
+              <th>Method</th>
+              <th>Marked By</th>
               <th>App</th>
               <th>Reference Photo</th>
             </tr>
@@ -1058,6 +1078,22 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                         </span>
                       ) : (
                         <span className="badge badge-flag-oldapp">Missing</span>
+                      )}
+                    </td>
+
+                    <td>
+                      <span className={`badge ${audit?.method === 'SUPERVISOR' ? 'badge-in-progress' : 'badge-employee'}`}>
+                        {audit?.method || (punch.review_flags.includes('PROXY_PUNCH') ? 'SUPERVISOR' : 'SELF')}
+                      </span>
+                    </td>
+
+                    <td>
+                      {audit?.marked_by_user_id ? (
+                        <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                          {audit.marked_by_name || audit.marked_by_user_id}
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>—</span>
                       )}
                     </td>
 
@@ -1305,6 +1341,12 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                   </>
                 )}
                 <div><strong>App Version:</strong> {selectedPunch.app_version ?? '—'}</div>
+                {isAuditPunch(selectedPunch) && selectedPunch.method === 'SUPERVISOR' && (
+                  <div>
+                    <strong>Marked By Supervisor:</strong>{' '}
+                    {selectedPunch.marked_by_name || selectedPunch.marked_by_user_id || 'Supervisor'}
+                  </div>
+                )}
                 <div><strong>Ref User ID:</strong> {selectedPunch.ref_user_id ?? '—'}</div>
                 <div><strong>Ref Photo Version:</strong> {selectedPunch.ref_photo_version ?? '—'}</div>
                 <div style={{ gridColumn: '1 / -1', wordBreak: 'break-all' }}>

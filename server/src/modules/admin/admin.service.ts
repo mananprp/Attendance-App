@@ -849,6 +849,14 @@ export class AdminService {
     if (filter.user_id && filter.user_id.trim()) {
       qb.andWhere('p.userId = :userId', { userId: filter.user_id.trim() });
     }
+    if (filter.search && filter.search.trim()) {
+      qb.andWhere('(LOWER(p.userId) LIKE :search OR LOWER(u.name) LIKE :search)', {
+        search: `%${filter.search.trim().toLowerCase()}%`,
+      });
+    }
+    if (filter.method && filter.method.trim()) {
+      qb.andWhere('p.method = :method', { method: filter.method.trim().toUpperCase() });
+    }
     if (filter.from_date && filter.from_date.trim()) {
       qb.andWhere('p.dateLocal >= :fromDate', { fromDate: filter.from_date.trim() });
     }
@@ -1017,6 +1025,14 @@ export class AdminService {
         search: `%${filter.search.trim().toLowerCase()}%`,
       });
     }
+    if (filter.method && filter.method.trim()) {
+      qb.andWhere('p.method = :method', { method: filter.method.trim().toUpperCase() });
+    }
+    if (filter.search && filter.search.trim()) {
+      qb.andWhere('(LOWER(p.userId) LIKE :search OR LOWER(u.name) LIKE :search)', {
+        search: `%${filter.search.trim().toLowerCase()}%`,
+      });
+    }
     if (filter.site_code && filter.site_code.trim()) {
       qb.andWhere('u.siteCode = :siteCode', { siteCode: filter.site_code.trim() });
     }
@@ -1028,6 +1044,14 @@ export class AdminService {
     }
     if (filter.flagged_only === true || filter.flagged_only === 'true') {
       qb.andWhere('p.reviewFlags IS NOT NULL');
+    }
+    if (filter.method && filter.method.trim()) {
+      qb.andWhere('p.method = :method', { method: filter.method.trim().toUpperCase() });
+    }
+    if (filter.flag && filter.flag.trim()) {
+      qb.andWhere('p.reviewFlags LIKE :flagPattern', {
+        flagPattern: `%${filter.flag.trim().toUpperCase()}%`,
+      });
     }
     if (filter.min_raw !== undefined && filter.min_raw !== '' && !Number.isNaN(Number(filter.min_raw))) {
       qb.andWhere('p.matchScoreRaw >= :minRaw', { minRaw: Number(filter.min_raw) });
@@ -1049,6 +1073,15 @@ export class AdminService {
         where: { userId: In(userIds), isActive: true },
       }),
     ]);
+
+    const markerIds = Array.from(
+      new Set(punches.map((p) => p.markedByUserId).filter((x): x is string => Boolean(x))),
+    );
+    const markerUsers =
+      markerIds.length > 0
+        ? await this.userRepository.find({ where: { userId: In(markerIds) } })
+        : [];
+    const markerNameById = new Map(markerUsers.map((u) => [u.userId, u.name]));
 
     const thresholdBySite = new Map<string, number>();
     for (const office of offices) {
@@ -1115,6 +1148,11 @@ export class AdminService {
         margin_over_threshold: margin,
         ref_owner_mismatch: refOwnerMismatch,
         ref_hash_matches_active_photo: refHashMatchesActivePhoto,
+        method: p.method || 'SELF',
+        marked_by_user_id: p.markedByUserId ?? null,
+        marked_by_name: p.markedByUserId
+          ? markerNameById.get(p.markedByUserId) || p.markedByUserId
+          : null,
       };
     });
   }
@@ -1244,6 +1282,14 @@ export class AdminService {
     if (filter.user_id && filter.user_id.trim()) {
       qb.andWhere('p.userId = :userId', { userId: filter.user_id.trim() });
     }
+    if (filter.search && filter.search.trim()) {
+      qb.andWhere('(LOWER(p.userId) LIKE :search OR LOWER(u.name) LIKE :search)', {
+        search: `%${filter.search.trim().toLowerCase()}%`,
+      });
+    }
+    if (filter.method && filter.method.trim()) {
+      qb.andWhere('p.method = :method', { method: filter.method.trim().toUpperCase() });
+    }
     if (filter.from_date && filter.from_date.trim()) {
       qb.andWhere('p.dateLocal >= :fromDate', { fromDate: filter.from_date.trim() });
     }
@@ -1268,7 +1314,7 @@ export class AdminService {
       } else if (site === 'OFFICE') {
         qb.andWhere('p.locationType = :locType', { locType: LocationType.OFFICE });
       } else {
-        qb.andWhere('(u.siteCode = :siteCode AND p.locationType = :locType)', {
+        qb.andWhere('((p.siteCode = :siteCode OR (p.siteCode IS NULL AND u.siteCode = :siteCode)) AND p.locationType = :locType)', {
           siteCode: site,
           locType: LocationType.OFFICE,
         });
@@ -1276,6 +1322,15 @@ export class AdminService {
     }
 
     const punches = await qb.getMany();
+
+    const markerIds = Array.from(
+      new Set(punches.map((p) => p.markedByUserId).filter((x): x is string => Boolean(x))),
+    );
+    const markerUsers =
+      markerIds.length > 0
+        ? await this.userRepository.find({ where: { userId: In(markerIds) } })
+        : [];
+    const markerNameMap = new Map(markerUsers.map((u) => [u.userId, u.name]));
 
     const groupMap = new Map<string, typeof punches>();
     for (const p of punches) {
@@ -1299,7 +1354,7 @@ export class AdminService {
       const refPunch = firstIn || lastOut || groupPunches[0];
       const userId = refPunch.userId;
       const userName = refPunch.user?.name || userId;
-      let siteCode = refPunch.user?.siteCode || 'DEFAULT_OFFICE';
+      let siteCode = refPunch.siteCode || refPunch.user?.siteCode || 'DEFAULT_OFFICE';
       if (accessible && !accessible.has(siteCode)) {
         const match = allUserSitesForScoping.find((us) => us.userId === userId && accessible.has(us.siteCode));
         if (match) siteCode = match.siteCode;
@@ -1404,6 +1459,15 @@ export class AdminService {
       const scores = groupPunches.map((p) => Number(p.matchScore)).filter((s) => !isNaN(s));
       const matchScoreAvg = scores.length > 0 ? Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(4)) : null;
 
+      const proxyPunch = groupPunches.find((p) => (p.method || 'SELF') === 'SUPERVISOR');
+      const markedBy =
+        proxyPunch?.markedByUserId
+          ? {
+              user_id: proxyPunch.markedByUserId,
+              name: markerNameMap.get(proxyPunch.markedByUserId) || proxyPunch.markedByUserId,
+            }
+          : null;
+
       results.push({
         user_id: userId,
         user_name: userName,
@@ -1423,6 +1487,9 @@ export class AdminService {
         distance_m: dist,
         status,
         match_score_avg: matchScoreAvg,
+        method: proxyPunch ? 'SUPERVISOR' : refPunch.method || 'SELF',
+        marked_by: markedBy,
+        punch_count: groupPunches.length,
       });
     }
 
@@ -1440,6 +1507,144 @@ export class AdminService {
     });
 
     return filteredResults;
+  }
+
+  async getAttendanceSummary(
+    filter: AdminPunchFilterDto,
+    caller?: AuthenticatedUser,
+  ): Promise<{
+    present: number;
+    absent: number;
+    missed: number;
+    total_hours: number;
+    proxy_punches: number;
+  }> {
+    const records = await this.getAllAttendance(filter, caller);
+    const present = records.filter((r) => Boolean(r.in_time_utc)).length;
+    const missed = records.filter((r) => r.status === 'MISSED_PUNCH').length;
+    const totalMinutes = records.reduce((acc, r) => acc + (r.work_duration_minutes ?? 0), 0);
+    const proxyPunches = records.filter((r) => r.method === 'SUPERVISOR').length;
+
+    // Estimate absent for active users in scope when a single date or date range is queried
+    let absent = 0;
+    const fromStr = filter.from_date?.trim();
+    const toStr = filter.to_date?.trim() || fromStr;
+    if (fromStr && toStr) {
+      const start = new Date(`${fromStr}T00:00:00Z`);
+      const end = new Date(`${toStr}T00:00:00Z`);
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && end >= start) {
+        const dayCount = Math.min(366, Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1);
+        const accessible = await this.getAccessibleSiteCodes(caller);
+        const [activeUsers, userSites] = await Promise.all([
+          this.userRepository.find({ where: { status: UserStatus.ACTIVE } }),
+          this.userSiteRepository.find(),
+        ]);
+        const targetSite = filter.site_code?.trim();
+        const inScopeUsers = activeUsers.filter((u) => {
+          const uSites = new Set<string>([
+            ...(u.siteCode ? [u.siteCode] : []),
+            ...userSites.filter((us) => us.userId === u.userId).map((us) => us.siteCode),
+          ]);
+          if (accessible && !Array.from(uSites).some((s) => accessible.has(s))) return false;
+          if (targetSite && targetSite !== 'OFFICE' && targetSite !== 'NEW_LOCATION' && !uSites.has(targetSite)) {
+            return false;
+          }
+          if (filter.user_id?.trim() && u.userId !== filter.user_id.trim()) return false;
+          return true;
+        });
+        const expectedPersonDays = inScopeUsers.length * dayCount;
+        absent = Math.max(0, expectedPersonDays - present);
+      }
+    }
+
+    return {
+      present,
+      absent,
+      missed,
+      total_hours: Number((totalMinutes / 60).toFixed(2)),
+      proxy_punches: proxyPunches,
+    };
+  }
+
+  async getDayPunchesForUser(
+    targetUserId: string,
+    dateLocal: string,
+    caller?: AuthenticatedUser,
+  ) {
+    const user = await this.userRepository.findOne({ where: { userId: targetUserId } });
+    if (!user) {
+      throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'User not found.' });
+    }
+
+    const accessible = await this.getAccessibleSiteCodes(caller);
+    if (accessible) {
+      const userSites = await this.userSiteRepository.find({ where: { userId: targetUserId } });
+      const inScope =
+        accessible.has(user.siteCode) || userSites.some((us) => accessible.has(us.siteCode));
+      if (!inScope) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN_SITE',
+          message: 'You do not have access to this employee’s site.',
+        });
+      }
+    }
+
+    const canAudit = caller
+      ? await this.permissionsService.hasPermissions(caller.role, ['audit.view'])
+      : false;
+
+    const punches = await this.punchRepository.find({
+      where: { userId: targetUserId, dateLocal },
+      order: { punchTimeUtc: 'ASC' },
+    });
+
+    const markerIds = Array.from(
+      new Set(punches.map((p) => p.markedByUserId).filter((x): x is string => Boolean(x))),
+    );
+    const markerUsers =
+      markerIds.length > 0
+        ? await this.userRepository.find({ where: { userId: In(markerIds) } })
+        : [];
+    const markerNameMap = new Map(markerUsers.map((u) => [u.userId, u.name]));
+
+    return punches.map((p) => {
+      const utcDate = p.punchTimeUtc instanceof Date ? p.punchTimeUtc : new Date(p.punchTimeUtc);
+      const localTime = new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }).format(utcDate);
+
+      const base: Record<string, unknown> = {
+        punch_uuid: p.punchUuid,
+        type: p.type,
+        punch_time_utc: utcDate.toISOString(),
+        punch_time_local: localTime,
+        location_type: p.locationType,
+        distance_m: p.distanceM != null ? Number(p.distanceM) : null,
+        maps_url: `https://www.google.com/maps/search/?api=1&query=${Number(p.latitude)},${Number(p.longitude)}`,
+        method: p.method || 'SELF',
+        marked_by_user_id: p.markedByUserId ?? null,
+        marked_by_name: p.markedByUserId
+          ? markerNameMap.get(p.markedByUserId) || p.markedByUserId
+          : null,
+        site_code: p.siteCode || user.siteCode,
+      };
+
+      if (canAudit) {
+        base.match_score = Number(p.matchScore);
+        base.match_score_raw = p.matchScoreRaw != null ? Number(p.matchScoreRaw) : null;
+        base.frame_scores = p.frameScores ?? null;
+        base.ref_user_id = p.refUserId ?? null;
+        base.ref_photo_hash = p.refPhotoHash ?? null;
+        base.ref_photo_version = p.refPhotoVersion ?? null;
+        base.review_flags = p.reviewFlags ? p.reviewFlags.split(',') : [];
+      }
+
+      return base;
+    });
   }
 
   async exportAttendanceCsv(filter: AdminPunchFilterDto, caller?: AuthenticatedUser): Promise<string> {

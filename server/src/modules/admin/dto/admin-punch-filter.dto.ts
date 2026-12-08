@@ -36,4 +36,14 @@ export class AdminPunchFilterDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional({ example: 'SELF', enum: ['SELF', 'SUPERVISOR'] })
+  @IsOptional()
+  @IsString()
+  method?: string;
+
+  @ApiPropertyOptional({ example: 'Alice' })
+  @IsOptional()
+  @IsString()
+  search?: string;
 }

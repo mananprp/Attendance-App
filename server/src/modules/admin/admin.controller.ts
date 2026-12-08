@@ -199,6 +199,27 @@ export class AdminController {
     return this.adminService.getAllAttendance(filter, user);
   }
 
+  @Get('attendance/summary')
+  @RequirePermissions('attendance.view')
+  @ApiOperation({ summary: 'Get attendance summary metrics (present, absent, missed, total_hours, proxy_punches)' })
+  async getAttendanceSummary(
+    @Query() filter: AdminPunchFilterDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.getAttendanceSummary(filter, user);
+  }
+
+  @Get('attendance/:userId/:date/punches')
+  @RequirePermissions('punches.view')
+  @ApiOperation({ summary: 'Get raw punches for an employee on a specific date (audit fields gated by audit.view)' })
+  async getDayPunchesForUser(
+    @Param('userId') userId: string,
+    @Param('date') date: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.getDayPunchesForUser(userId, date, user);
+  }
+
   @Get('attendance/export')
   @RequirePermissions('attendance.export')
   @ApiOperation({ summary: 'Export consolidated daily attendance to CSV with optional user/date/site filtering' })

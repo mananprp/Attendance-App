@@ -36,6 +36,16 @@ export class AdminAuditFilterDto {
   @IsOptional()
   flagged_only?: string | boolean;
 
+  @ApiPropertyOptional({ example: 'SUPERVISOR', enum: ['SELF', 'SUPERVISOR'] })
+  @IsOptional()
+  @IsString()
+  method?: string;
+
+  @ApiPropertyOptional({ example: 'PROXY_PUNCH' })
+  @IsOptional()
+  @IsString()
+  flag?: string;
+
   @ApiPropertyOptional({ example: 0.35 })
   @IsOptional()
   min_raw?: string | number;

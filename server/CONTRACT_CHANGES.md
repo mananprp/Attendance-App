@@ -75,4 +75,21 @@
 - `/v1/evidence/punches/:punchId/upload-urls` & `/confirm` now also allow the supervisor recorded in `marked_by_user_id` and always allow capture for `method = SUPERVISOR` when `proxy_evidence_required` is `true`.
 - `GET /v1/config` adds optional `proxy_evidence_required` (default `true`) and `proxy_min_dominant_face_ratio` (default `2.0`).
 
+---
+
+## Phase B: Manpower Reports and Attendance Logs
+
+### 1. Manpower Report Endpoints (`reports.view`, site-scoped, support `format=csv`)
+- `GET /v1/admin/reports/manpower/daily?date=&site_codes=&shift=&format=` — Per-site and global daily manpower breakdown (`required`, `assigned`, `present`, `complete`, `missed_punch`, `absent`, `shortfall`, `coverage_pct`, `total_hours`, `present_by_shift`, `estimated`).
+- `GET /v1/admin/reports/manpower/daily/:siteCode/employees?date=&format=` — Employee list for a site and date (`PRESENT`/`COMPLETE`/`MISSED_PUNCH`/`ABSENT`, in/out, hours, method, marked_by_name).
+- `GET /v1/admin/reports/manpower/summary?from=&to=&group_by=day|week|month&site_codes=&format=` — Range rollup (max 366 days, weeks start Monday) per period/site and global.
+- `GET /v1/admin/reports/manpower/employees?from=&to=&site_codes=&page=&limit=&format=` — Paginated employee attendance summary over a date range (max 366 days).
+
+### 2. Attendance Logs & Audit Extensions
+- `GET /v1/admin/attendance` (`attendance.view`) — Adds `method`, `marked_by`, `punch_count`, and snapshot `site_code` while keeping all existing fields; supports `method` and `search` filters.
+- `GET /v1/admin/attendance/summary` (`attendance.view`) — Returns `{ present, absent, missed, total_hours, proxy_punches }`.
+- `GET /v1/admin/attendance/:userId/:date/punches` (`punches.view`) — Returns raw punches for an employee/day; biometric/reference fields are included only for `audit.view` holders.
+- `GET /v1/admin/punches/audit` (`audit.view`) — Adds `method`, `marked_by_user_id`, `marked_by_name` and `method` / `flag` filters.
+
+
 

@@ -70,6 +70,9 @@ export interface AdminAuditPunch extends AdminFlaggedPunch {
   margin_over_threshold: number | null;
   ref_owner_mismatch: boolean;
   ref_hash_matches_active_photo: boolean | null;
+  method?: string;
+  marked_by_user_id?: string | null;
+  marked_by_name?: string | null;
 }
 
 export interface AdminAuditResponse {
@@ -85,6 +88,8 @@ export interface AdminAuditFilter {
   site_code?: string;
   type?: 'IN' | 'OUT' | '';
   flagged_only?: boolean;
+  method?: 'SELF' | 'SUPERVISOR' | '';
+  flag?: string;
   min_raw?: string;
   max_raw?: string;
   limit?: number;
@@ -117,6 +122,93 @@ export interface AdminDailyAttendance {
   distance_m: number | null;
   status: 'COMPLETE' | 'MISSED_PUNCH' | 'IN_PROGRESS';
   match_score_avg: number | null;
+  method?: 'SELF' | 'SUPERVISOR' | string;
+  marked_by?: { user_id: string; name: string } | null;
+  punch_count?: number;
+}
+
+export interface AttendanceSummaryMetrics {
+  present: number;
+  absent: number;
+  missed: number;
+  total_hours: number;
+  proxy_punches: number;
+}
+
+export interface DayRawPunch {
+  punch_uuid: string;
+  type: 'IN' | 'OUT';
+  punch_time_utc: string;
+  punch_time_local: string;
+  location_type: string;
+  distance_m: number | null;
+  maps_url: string;
+  method: string;
+  marked_by_user_id: string | null;
+  marked_by_name: string | null;
+  site_code: string;
+  match_score?: number;
+  match_score_raw?: number | null;
+  frame_scores?: string | null;
+  ref_user_id?: string | null;
+  ref_photo_hash?: string | null;
+  ref_photo_version?: number | null;
+  review_flags?: string[];
+}
+
+export interface ManpowerDailySiteRow {
+  site_code: string;
+  site_name: string;
+  required: number | null;
+  assigned: number;
+  present: number;
+  complete: number;
+  missed_punch: number;
+  absent: number;
+  shortfall: number;
+  coverage_pct: number | null;
+  total_hours: number;
+  present_by_shift: { GENERAL: number; EVENING: number; NIGHT: number };
+  estimated: boolean;
+}
+
+export interface ManpowerDailyReport {
+  date: string;
+  global: ManpowerDailySiteRow;
+  sites: ManpowerDailySiteRow[];
+}
+
+export interface ManpowerSiteEmployeeRow {
+  user_id: string;
+  name: string;
+  status: 'COMPLETE' | 'PRESENT' | 'MISSED_PUNCH' | 'ABSENT';
+  in_time: string | null;
+  out_time: string | null;
+  hours: number;
+  method: string;
+  marked_by_name: string | null;
+}
+
+export interface ManpowerSummaryBucket {
+  period: string;
+  site_code: string;
+  site_name: string;
+  manpower_days_required: number;
+  manpower_days_present: number;
+  avg_daily_headcount: number;
+  avg_coverage_pct: number | null;
+  days_understaffed: number;
+  total_hours: number;
+  attendance_pct: number | null;
+  estimated: boolean;
+}
+
+export interface ManpowerSummaryReport {
+  from: string;
+  to: string;
+  group_by: 'day' | 'week' | 'month';
+  global: ManpowerSummaryBucket[];
+  by_site: ManpowerSummaryBucket[];
 }
 
 export type AdminTab = 'punches' | 'users' | 'sites' | 'tracking' | 'audit' | 'settings';
