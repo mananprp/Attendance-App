@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -14,7 +15,10 @@ import {
   UserSiteEntity,
   OfficeConfigEntity,
   UserRole,
+  EvidenceAccessKind,
+  EvidenceAccessLogEntity,
 } from '../../database/entities';
+import { StorageService } from '../storage/storage.service';
 import { StartTrackingSessionDto } from './dto/start-tracking-session.dto';
 import { FinishTrackingSessionDto } from './dto/finish-tracking-session.dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -34,6 +38,11 @@ export class TrackingService {
     private readonly userSiteRepo: Repository<UserSiteEntity>,
     @InjectRepository(OfficeConfigEntity)
     private readonly officeConfigRepo: Repository<OfficeConfigEntity>,
+    @Optional()
+    private readonly storageService?: StorageService,
+    @Optional()
+    @InjectRepository(EvidenceAccessLogEntity)
+    private readonly accessLogRepo?: Repository<EvidenceAccessLogEntity>,
   ) {}
 
   async startSession(userId: string, dto: StartTrackingSessionDto) {
@@ -156,8 +165,31 @@ export class TrackingService {
       order: { recordedAtUtc: 'ASC' },
     });
 
+    const stopsWithUrls = await Promise.all(
+      (session.stops || []).map(async (stop) => {
+        let photo_url: string | null = null;
+        if (stop.photoKey && this.storageService) {
+          photo_url = await this.storageService.getPresignedGetUrl(stop.photoKey, 300);
+          if (isAdmin && this.accessLogRepo) {
+            await this.accessLogRepo.save(
+              this.accessLogRepo.create({
+                adminUserId: userId,
+                kind: EvidenceAccessKind.STOP_PHOTO,
+                targetId: stop.id,
+              }),
+            );
+          }
+        }
+        return {
+          ...stop,
+          photo_url,
+        };
+      }),
+    );
+
     return {
       ...session,
+      stops: stopsWithUrls,
       points,
     };
   }

@@ -10,3 +10,6 @@ export * from './tracking-point.entity';
 export * from './tracking-stop.entity';
 export * from './role.entity';
 export * from './role-permission.entity';
+export * from './punch-evidence.entity';
+export * from './app-setting.entity';
+export * from './evidence-access-log.entity';

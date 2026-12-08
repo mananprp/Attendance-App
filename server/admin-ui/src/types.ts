@@ -181,6 +181,26 @@ export interface TrackingStop {
   longitude: number;
   stopName?: string;
   arrivedAtUtc: string;
+  photo_url?: string | null;
+}
+
+export interface PunchEvidenceFrame {
+  frame_index: number;
+  frame_score: number | null;
+  size_bytes: number;
+  url: string;
+}
+
+export interface PunchEvidenceResponse {
+  punch_id: string;
+  status: 'AVAILABLE' | 'NOT_CAPTURED' | 'EXPIRED';
+  expires_in_seconds: number;
+  frames: PunchEvidenceFrame[];
+}
+
+export interface EvidenceSettings {
+  evidence_retention_days: number;
+  stop_photo_retention_days: number;
 }
 
 export interface TrackingSessionSummary {

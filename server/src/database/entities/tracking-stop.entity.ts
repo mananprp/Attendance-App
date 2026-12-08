@@ -52,6 +52,15 @@ export class TrackingStopEntity {
   @Column({ name: 'arrived_at_utc', type: 'datetime' })
   arrivedAtUtc: Date;
 
+  @Column({ name: 'photo_key', type: 'varchar', length: 512, nullable: true })
+  photoKey: string | null;
+
+  @Column({ name: 'photo_size', type: 'int', nullable: true })
+  photoSize: number | null;
+
+  @Column({ name: 'photo_uploaded_at', type: 'datetime', nullable: true })
+  photoUploadedAt: Date | null;
+
   @ManyToOne(() => TrackingSessionEntity, (session) => session.stops, {
     onDelete: 'CASCADE',
   })

@@ -12,6 +12,9 @@ import {
   TrackingStopEntity,
   RoleEntity,
   RolePermissionEntity,
+  PunchEvidenceEntity,
+  AppSettingEntity,
+  EvidenceAccessLogEntity,
 } from '../database/entities';
 
 export const getDatabaseConfig = (): TypeOrmModuleOptions => {
@@ -30,6 +33,9 @@ export const getDatabaseConfig = (): TypeOrmModuleOptions => {
     TrackingStopEntity,
     RoleEntity,
     RolePermissionEntity,
+    PunchEvidenceEntity,
+    AppSettingEntity,
+    EvidenceAccessLogEntity,
   ];
 
   if (dbType === 'sqlite') {

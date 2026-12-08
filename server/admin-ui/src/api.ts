@@ -10,6 +10,8 @@ import {
   AppVersionConfig,
   PermissionDefinition,
   RoleDto,
+  PunchEvidenceResponse,
+  EvidenceSettings,
 } from './types';
 
 const ADMIN_UI_PERMISSIONS = [
@@ -493,6 +495,34 @@ export const api = {
   async deleteRole(id: number): Promise<{ success: boolean; message: string }> {
     return request<{ success: boolean; message: string }>(`/admin/roles/${id}`, {
       method: 'DELETE',
+    });
+  },
+
+  async getPunchEvidence(punchId: string): Promise<PunchEvidenceResponse> {
+    return request<PunchEvidenceResponse>(
+      `/admin/punches/audit/${encodeURIComponent(punchId)}/evidence`,
+    );
+  },
+
+  async getEvidenceSettings(): Promise<EvidenceSettings> {
+    return request<EvidenceSettings>('/admin/evidence/settings');
+  },
+
+  async updateEvidenceSettings(data: Partial<EvidenceSettings>): Promise<EvidenceSettings> {
+    return request<EvidenceSettings>('/admin/evidence/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async purgeEvidence(mode: 'expired' | 'all' = 'expired'): Promise<{
+    mode: string;
+    deleted_evidence_frames: number;
+    deleted_stop_photos: number;
+  }> {
+    return request('/admin/evidence/purge', {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true, mode }),
     });
   },
 };

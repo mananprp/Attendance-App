@@ -39,6 +39,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ session }) => {
   const [loadingRoles, setLoadingRoles] = useState(false);
   const [togglingEvidenceId, setTogglingEvidenceId] = useState<number | null>(null);
 
+  // Evidence Retention state
+  const [evidenceRetentionDays, setEvidenceRetentionDays] = useState('30');
+  const [stopPhotoRetentionDays, setStopPhotoRetentionDays] = useState('90');
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [purgingEvidence, setPurgingEvidence] = useState(false);
+
   // Create/Edit Role modal state
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleDto | null>(null);
@@ -86,10 +92,59 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ session }) => {
     }
   };
 
+  const loadEvidenceSettings = async () => {
+    if (!canManageSettings) return;
+    try {
+      const cfg = await api.getEvidenceSettings();
+      setEvidenceRetentionDays(String(cfg.evidence_retention_days));
+      setStopPhotoRetentionDays(String(cfg.stop_photo_retention_days));
+    } catch (err: any) {
+      setError(err.message || 'Failed to load retention settings');
+    }
+  };
+
   useEffect(() => {
     loadAppVersion();
+    loadEvidenceSettings();
     loadRolesAndCatalog();
   }, [canManageSettings, canManageRoles]);
+
+  const handleSaveRetention = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSavingRetention(true);
+      setError(null);
+      await api.updateEvidenceSettings({
+        evidence_retention_days: parseInt(evidenceRetentionDays, 10) || 30,
+        stop_photo_retention_days: parseInt(stopPhotoRetentionDays, 10) || 90,
+      });
+      showNotice('Retention settings saved.');
+    } catch (err: any) {
+      setError(err.message || 'Failed to save retention settings');
+    } finally {
+      setSavingRetention(false);
+    }
+  };
+
+  const handlePurgeNow = async (mode: 'expired' | 'all') => {
+    const prompt =
+      mode === 'all'
+        ? 'Permanently delete ALL punch evidence frames and stop photos from storage and database?'
+        : 'Permanently delete expired punch evidence frames and stop photos now?';
+    if (!window.confirm(prompt)) return;
+    try {
+      setPurgingEvidence(true);
+      setError(null);
+      const res = await api.purgeEvidence(mode);
+      showNotice(
+        `Purged ${res.deleted_evidence_frames} evidence frame(s) and ${res.deleted_stop_photos} stop photo(s).`,
+      );
+    } catch (err: any) {
+      setError(err.message || 'Failed to purge evidence');
+    } finally {
+      setPurgingEvidence(false);
+    }
+  };
 
   const handleSaveRelease = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -309,6 +364,67 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ session }) => {
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" disabled={savingRelease || loadingRelease} className="btn btn-primary">
                 {savingRelease ? 'Saving...' : 'Save Release Settings'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {canManageSettings && (
+        <div className="card">
+          <div className="card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Camera size={20} color="var(--primary)" />
+              <div>
+                <h2 className="card-title">Evidence & Stop Photo Retention</h2>
+                <p className="card-subtitle">
+                  Configure automatic retention days and run an immediate storage purge
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveRetention} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="filter-group">
+                <label className="filter-label">Punch Evidence Retention (Days)</label>
+                <input
+                  type="number"
+                  className="input"
+                  min={1}
+                  max={3650}
+                  value={evidenceRetentionDays}
+                  onChange={(e) => setEvidenceRetentionDays(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="filter-group">
+                <label className="filter-label">Stop Photo Retention (Days)</label>
+                <input
+                  type="number"
+                  className="input"
+                  min={1}
+                  max={3650}
+                  value={stopPhotoRetentionDays}
+                  onChange={(e) => setStopPhotoRetentionDays(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  disabled={purgingEvidence}
+                  onClick={() => handlePurgeNow('expired')}
+                  className="btn btn-secondary"
+                >
+                  {purgingEvidence ? 'Purging...' : 'Purge Expired Now'}
+                </button>
+              </div>
+              <button type="submit" disabled={savingRetention} className="btn btn-primary">
+                {savingRetention ? 'Saving...' : 'Save Retention Settings'}
               </button>
             </div>
           </form>

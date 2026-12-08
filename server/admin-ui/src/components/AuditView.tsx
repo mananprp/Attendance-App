@@ -61,6 +61,9 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
   const [userPhotoUrl, setUserPhotoUrl] = useState<string | null>(null);
   const [refUserPhotoUrl, setRefUserPhotoUrl] = useState<string | null>(null);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
+  const [evidenceData, setEvidenceData] = useState<import('../types').PunchEvidenceResponse | null>(null);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
+  const [lightboxFrameUrl, setLightboxFrameUrl] = useState<string | null>(null);
 
   // Compare Two Employees Helper
   const [showCompare, setShowCompare] = useState(false);
@@ -119,7 +122,25 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
     }
   }, [mode, dateFilter, fromDate, toDate, siteCode, punchType, minRaw, maxRaw, offset]);
 
-  // Load photos when detail drawer opens
+  const fetchEvidence = async (punchUuid: string, cancelledRef?: { current: boolean }) => {
+    setLoadingEvidence(true);
+    try {
+      const res = await api.getPunchEvidence(punchUuid);
+      if (!cancelledRef?.current) {
+        setEvidenceData(res);
+      }
+    } catch {
+      if (!cancelledRef?.current) {
+        setEvidenceData(null);
+      }
+    } finally {
+      if (!cancelledRef?.current) {
+        setLoadingEvidence(false);
+      }
+    }
+  };
+
+  // Load photos and evidence when detail drawer opens
   useEffect(() => {
     if (!selectedPunch) {
       setUserPhotoUrl((prev) => {
@@ -130,10 +151,12 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
         if (prev) window.URL.revokeObjectURL(prev);
         return null;
       });
+      setEvidenceData(null);
+      setLightboxFrameUrl(null);
       return;
     }
 
-    let cancelled = false;
+    const cancelledRef = { current: false };
     setLoadingPhotos(true);
     const hasDifferentRef =
       Boolean(selectedPunch.ref_user_id) &&
@@ -146,7 +169,7 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
         : Promise.resolve(null),
     ])
       .then(([uUrl, rUrl]) => {
-        if (cancelled) {
+        if (cancelledRef.current) {
           if (uUrl) window.URL.revokeObjectURL(uUrl);
           if (rUrl) window.URL.revokeObjectURL(rUrl);
           return;
@@ -155,11 +178,19 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
         setRefUserPhotoUrl(rUrl);
       })
       .finally(() => {
-        if (!cancelled) setLoadingPhotos(false);
+        if (!cancelledRef.current) setLoadingPhotos(false);
       });
 
+    fetchEvidence(selectedPunch.punch_uuid, cancelledRef);
+    const refreshTimer = window.setInterval(() => {
+      if (!cancelledRef.current) {
+        fetchEvidence(selectedPunch.punch_uuid, cancelledRef);
+      }
+    }, 240_000); // Refresh presigned URLs before 5-min expiry while modal stays open
+
     return () => {
-      cancelled = true;
+      cancelledRef.current = true;
+      window.clearInterval(refreshTimer);
     };
   }, [selectedPunch]);
 
@@ -1172,8 +1203,62 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                   )}
               </div>
 
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
-                Note: Punch selfie images are not stored on the server; only match metadata and active profile photos are available.
+              {/* Punch Evidence Frames */}
+              <div style={{ padding: 12, border: '1px solid var(--border)', borderRadius: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                    Punch Evidence Frames (3 Scored Captures)
+                  </div>
+                  {evidenceData?.status === 'AVAILABLE' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => fetchEvidence(selectedPunch.punch_uuid)}
+                    >
+                      Refresh URLs
+                    </button>
+                  )}
+                </div>
+                {loadingEvidence ? (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Loading evidence frames...</span>
+                ) : evidenceData?.status === 'AVAILABLE' && evidenceData.frames.length > 0 ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+                    {evidenceData.frames.map((frame) => (
+                      <div
+                        key={frame.frame_index}
+                        style={{
+                          border: '1px solid var(--border)',
+                          borderRadius: 8,
+                          padding: 8,
+                          background: '#f8fafc',
+                          cursor: 'pointer',
+                        }}
+                        onClick={() => setLightboxFrameUrl(frame.url)}
+                        title="Click to enlarge"
+                      >
+                        <img
+                          src={frame.url}
+                          alt={`Frame ${frame.frame_index}`}
+                          style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 6 }}
+                        />
+                        <div style={{ marginTop: 6, fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ fontWeight: 700 }}>Frame #{frame.frame_index}</span>
+                          <span>
+                            Score: {frame.frame_score != null ? frame.frame_score.toFixed(4) : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : evidenceData?.status === 'EXPIRED' ? (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Evidence expired and purged per retention policy.
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Evidence not captured for this punch.
+                  </span>
+                )}
               </div>
 
               {/* Metadata Grid */}
@@ -1237,6 +1322,31 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
 
             <div className="modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setSelectedPunch(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lightboxFrameUrl && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1100 }}
+          onClick={() => setLightboxFrameUrl(null)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: 640, padding: 12 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={lightboxFrameUrl}
+              alt="Enlarged evidence frame"
+              style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain', borderRadius: 8 }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setLightboxFrameUrl(null)}>
                 Close
               </button>
             </div>

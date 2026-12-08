@@ -19,6 +19,7 @@ export const TrackingView: React.FC = () => {
   const [selectedSession, setSelectedSession] = useState<TrackingSessionDetails | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [userIdFilter, setUserIdFilter] = useState('');
+  const [lightboxStopPhotoUrl, setLightboxStopPhotoUrl] = useState<string | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
 
@@ -404,10 +405,75 @@ export const TrackingView: React.FC = () => {
                 ref={mapContainerRef}
                 style={{
                   width: '100%',
-                  height: 480,
+                  height: 420,
                   background: '#f8fafc',
                 }}
               />
+              {selectedSession.stops && selectedSession.stops.length > 0 && (
+                <div style={{ padding: 14, borderTop: '1px solid var(--border)', maxHeight: 190, overflowY: 'auto' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 8 }}>
+                    Inspection Stops ({selectedSession.stops.length})
+                  </div>
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    {selectedSession.stops.map((stop, idx) => (
+                      <div
+                        key={stop.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: 8,
+                          border: '1px solid var(--border)',
+                          borderRadius: 8,
+                          background: '#f8fafc',
+                          minWidth: 220,
+                        }}
+                      >
+                        {stop.photo_url ? (
+                          <img
+                            src={stop.photo_url}
+                            alt={stop.stopName || `Stop ${idx + 1}`}
+                            onClick={() => setLightboxStopPhotoUrl(stop.photo_url || null)}
+                            style={{
+                              width: 52,
+                              height: 52,
+                              objectFit: 'cover',
+                              borderRadius: 6,
+                              cursor: 'pointer',
+                              border: '1px solid var(--border)',
+                            }}
+                            title="Click to enlarge stop photo"
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: 52,
+                              height: 52,
+                              borderRadius: 6,
+                              background: '#e2e8f0',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '0.7rem',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            No photo
+                          </div>
+                        )}
+                        <div style={{ fontSize: '0.78rem' }}>
+                          <div style={{ fontWeight: 700 }}>
+                            #{idx + 1} {stop.stopName || 'Site Stop'}
+                          </div>
+                          <div style={{ color: 'var(--text-secondary)' }}>
+                            {new Date(stop.arrivedAtUtc).toLocaleTimeString()}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
@@ -430,6 +496,35 @@ export const TrackingView: React.FC = () => {
                 </span>
               </div>
               <button className="btn btn-secondary" onClick={handleCloseMap}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lightboxStopPhotoUrl && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1100 }}
+          onClick={() => setLightboxStopPhotoUrl(null)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: 680, padding: 12 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={lightboxStopPhotoUrl}
+              alt="Stop photo"
+              style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain', borderRadius: 8 }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setLightboxStopPhotoUrl(null)}
+              >
                 Close
               </button>
             </div>
