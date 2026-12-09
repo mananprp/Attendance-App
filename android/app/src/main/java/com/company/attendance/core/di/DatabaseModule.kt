@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.company.attendance.core.database.AppDatabase
 import com.company.attendance.core.database.dao.AppConfigDao
 import com.company.attendance.core.database.dao.DaySummaryDao
+import com.company.attendance.core.database.dao.ProxyRosterDao
 import com.company.attendance.core.database.dao.PunchDao
 import com.company.attendance.core.database.dao.PunchEvidenceDao
 import com.company.attendance.core.database.dao.TrackingDao
@@ -37,7 +38,8 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7,
-                AppDatabase.MIGRATION_7_8
+                AppDatabase.MIGRATION_7_8,
+                AppDatabase.MIGRATION_8_9
             )
             .build()
     }
@@ -76,5 +78,11 @@ object DatabaseModule {
     @Singleton
     fun providePunchEvidenceDao(database: AppDatabase): PunchEvidenceDao {
         return database.punchEvidenceDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideProxyRosterDao(database: AppDatabase): ProxyRosterDao {
+        return database.proxyRosterDao()
     }
 }

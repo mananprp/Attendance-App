@@ -340,6 +340,7 @@ class ProfileViewModelTest {
     fun `signOut with pending punches blocks logout and shows dialog if unsynced items remain`() = runTest {
         val dummyPendingPunch = mockk<com.company.attendance.core.database.entity.PunchEntity>(relaxed = true)
         coEvery { punchDao.getAllPendingPunches() } returns listOf(dummyPendingPunch)
+        coEvery { punchDao.countAllPendingIncludingProxy() } returns 1
         viewModel = createViewModel()
         advanceUntilIdle()
 

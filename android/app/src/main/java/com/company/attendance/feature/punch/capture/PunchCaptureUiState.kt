@@ -29,7 +29,13 @@ data class PunchCaptureUiState(
     val recordedDateFormatted: String? = null,
     val isTimeUnverified: Boolean = false,
     val capturedImagePreview: Bitmap? = null,
-    val isSavingPunch: Boolean = false
+    val isSavingPunch: Boolean = false,
+    val isProxyMode: Boolean = false,
+    val targetUserId: String = "",
+    val targetUserName: String = "",
+    val targetSiteCode: String = "",
+    val targetPhotoBitmap: Bitmap? = null,
+    val successHeadline: String? = null
 )
 
 sealed interface PunchCaptureNavigationEvent {

@@ -112,7 +112,7 @@ class PunchCaptureViewModelTest {
         every { tokenStorage.isEvidenceCaptureEnabled() } returns false
         coEvery { faceVerifier.areModelsReady() } returns true
         val mockSession = mockk<com.company.attendance.face.verifier.StreamingPunchSession>(relaxed = true)
-        every { faceVerifier.startStreamingSession(any()) } returns mockSession
+        every { faceVerifier.startStreamingSession(any(), any(), any()) } returns mockSession
         coEvery { mockSession.finish(any(), any(), any(), any(), any(), any()) } coAnswers {
             faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg(), thirdArg())
         }
@@ -134,7 +134,8 @@ class PunchCaptureViewModelTest {
         context, tokenStorage, userLocalDao, faceVerifier,
         apiService, okHttpClient,
         trustedTimeProvider, remoteConfigRepository, punchRepository,
-        faceReferenceManager, punchAttemptGuard, mockk(relaxed = true)
+        faceReferenceManager, punchAttemptGuard, mockk(relaxed = true),
+        mockk(relaxed = true), mockk(relaxed = true)
     )
 
     @Test

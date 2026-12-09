@@ -84,6 +84,10 @@ import com.company.attendance.design.theme.AppSecondaryText
 import com.company.attendance.design.theme.AppSuccess
 import com.company.attendance.design.theme.AppTypographyTokens
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.navigation.compose.hiltViewModel
 import java.util.concurrent.Executors
 
@@ -103,6 +107,10 @@ fun PunchCaptureScreen(
     longitude: Double = 0.0,
     distanceMeters: Float = 0.0f,
     locationType: String = "OFFICE",
+    isProxy: Boolean = false,
+    targetUserId: String = "",
+    targetUserName: String = "",
+    targetSiteCode: String = "",
     onCaptureComplete: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PunchCaptureViewModel = hiltViewModel()
@@ -116,7 +124,11 @@ fun PunchCaptureScreen(
             latitude = latitude,
             longitude = longitude,
             distanceMeters = distanceMeters,
-            locationType = locationType
+            locationType = locationType,
+            isProxy = isProxy,
+            proxyTargetUserId = targetUserId,
+            proxyTargetUserName = targetUserName,
+            proxyTargetSiteCode = targetSiteCode
         )
     }
 
@@ -131,16 +143,24 @@ fun PunchCaptureScreen(
 
     val context = LocalContext.current
     var isFlashEnabled by remember { mutableStateOf(false) }
+    var isTorchEnabled by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
     var isAutoTriggered by remember { mutableStateOf(false) }
     var userManuallyToggled by remember { mutableStateOf(false) }
 
-    // Screen brightness override: sets 100% full brightness when flash is enabled to light up face
-    DisposableEffect(isFlashEnabled) {
+    LaunchedEffect(isTorchEnabled, boundCamera) {
+        if (isProxy) {
+            runCatching { boundCamera?.cameraControl?.enableTorch(isTorchEnabled) }
+        }
+    }
+
+    // Screen brightness override: sets 100% full brightness when flash is enabled (self mode only)
+    DisposableEffect(isFlashEnabled, isProxy) {
         val activity = context.findActivity()
         val originalBrightness = activity?.window?.attributes?.screenBrightness
             ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 
-        if (isFlashEnabled) {
+        if (!isProxy && isFlashEnabled) {
             activity?.window?.let { window ->
                 val params = window.attributes
                 params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL // 1.0f
@@ -159,6 +179,9 @@ fun PunchCaptureScreen(
                 val params = window.attributes
                 params.screenBrightness = originalBrightness
                 window.attributes = params
+            }
+            if (isProxy) {
+                runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             }
         }
     }
@@ -195,8 +218,8 @@ fun PunchCaptureScreen(
 
                         imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
                             try {
-                                // Auto low-light detection: sample Y-plane luminance if user hasn't manually toggled
-                                if (!userManuallyToggled && !isAutoTriggered) {
+                                // Auto low-light detection: sample Y-plane luminance if user hasn't manually toggled (self mode)
+                                if (!isProxy && !userManuallyToggled && !isAutoTriggered) {
                                     val yPlane = imageProxy.planes.getOrNull(0)
                                     if (yPlane != null) {
                                         val buffer = yPlane.buffer
@@ -238,20 +261,32 @@ fun PunchCaptureScreen(
                             }
                         }
 
-                        val cameraSelector = if (cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
-                            CameraSelector.DEFAULT_FRONT_CAMERA
+                        val cameraSelector = if (isProxy) {
+                            if (cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                                CameraSelector.DEFAULT_BACK_CAMERA
+                            } else {
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            }
                         } else {
-                            CameraSelector.DEFAULT_BACK_CAMERA
+                            if (cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            } else {
+                                CameraSelector.DEFAULT_BACK_CAMERA
+                            }
                         }
 
                         try {
                             cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
+                            val cam = cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
                                 cameraSelector,
                                 preview,
                                 imageAnalysis
                             )
+                            boundCamera = cam
+                            if (isProxy && isTorchEnabled) {
+                                cam.cameraControl.enableTorch(true)
+                            }
                         } catch (_: Exception) {
                         }
                     }, ContextCompat.getMainExecutor(ctx))
@@ -288,8 +323,43 @@ fun PunchCaptureScreen(
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        if (isProxy) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            ) {
+                                uiState.targetPhotoBitmap?.let { bmp ->
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = targetUserName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .border(1.dp, AppAccent, CircleShape)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = targetUserName.ifBlank { targetUserId },
+                                        style = AppTypographyTokens.BodyMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$targetUserId • ${targetSiteCode.ifBlank { "Site" }}",
+                                        style = AppTypographyTokens.Caption.copy(color = Color.White.copy(alpha = 0.75f))
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = (if (punchType == PunchType.IN) "PUNCH IN" else "PUNCH OUT") + " VERIFICATION",
+                            text = (if (punchType == PunchType.IN) "PUNCH IN" else "PUNCH OUT") +
+                                if (isProxy) " (PROXY)" else " VERIFICATION",
                             style = AppTypographyTokens.Caption.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.2.sp,
@@ -300,6 +370,8 @@ fun PunchCaptureScreen(
                         Text(
                             text = if (uiState.step == CaptureStep.CAPTURING) {
                                 "Hold still • Verifying facial embedding"
+                            } else if (isProxy) {
+                                "Frame ${targetUserName.ifBlank { "employee" }} inside the oval"
                             } else {
                                 "Center your face in the oval frame"
                             },
@@ -337,27 +409,36 @@ fun PunchCaptureScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 1. Left: Screen Flash Toggle (48dp circular glass button)
+                // 1. Left: Torch (proxy back camera) or Screen Flash (self front camera)
+                val lightOn = if (isProxy) isTorchEnabled else isFlashEnabled
                 Surface(
                     onClick = {
-                        userManuallyToggled = true
-                        isFlashEnabled = !isFlashEnabled
+                        if (isProxy) {
+                            isTorchEnabled = !isTorchEnabled
+                        } else {
+                            userManuallyToggled = true
+                            isFlashEnabled = !isFlashEnabled
+                        }
                     },
                     shape = CircleShape,
-                    color = if (isFlashEnabled) Color(0xFFFEF08A) else Color.Black.copy(alpha = 0.60f),
-                    contentColor = if (isFlashEnabled) Color(0xFF854D0E) else Color.White,
+                    color = if (lightOn) Color(0xFFFEF08A) else Color.Black.copy(alpha = 0.60f),
+                    contentColor = if (lightOn) Color(0xFF854D0E) else Color.White,
                     border = BorderStroke(
                         1.dp,
-                        if (isFlashEnabled) Color(0xFFFACC15) else Color.White.copy(alpha = 0.20f)
+                        if (lightOn) Color(0xFFFACC15) else Color.White.copy(alpha = 0.20f)
                     ),
                     modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isFlashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                            contentDescription = if (isFlashEnabled) "Screen Flash ON" else "Screen Flash OFF",
+                            imageVector = if (lightOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                            contentDescription = if (isProxy) {
+                                if (lightOn) "Torch ON" else "Torch OFF"
+                            } else {
+                                if (lightOn) "Screen Flash ON" else "Screen Flash OFF"
+                            },
                             modifier = Modifier.size(22.dp),
-                            tint = if (isFlashEnabled) Color(0xFF854D0E) else Color.White.copy(alpha = 0.65f)
+                            tint = if (lightOn) Color(0xFF854D0E) else Color.White.copy(alpha = 0.65f)
                         )
                     }
                 }
@@ -491,9 +572,11 @@ fun PunchCaptureScreen(
                     Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
 
                     Text(
-                        text = if (punchType == PunchType.IN) "Punch In Recorded" else "Punch Out Recorded",
+                        text = uiState.successHeadline
+                            ?: if (punchType == PunchType.IN) "Punch In Recorded" else "Punch Out Recorded",
                         style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
+                        color = AppPrimaryText,
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(AppDimensions.Spacing8))

@@ -161,6 +161,10 @@ fun AttendanceNavGraph(
             val lat = backStackEntry.arguments?.getString(Screen.ARG_LAT)?.toDoubleOrNull() ?: 0.0
             val lng = backStackEntry.arguments?.getString(Screen.ARG_LNG)?.toDoubleOrNull() ?: 0.0
             val dist = backStackEntry.arguments?.getString(Screen.ARG_DIST)?.toFloatOrNull() ?: 0.0f
+            val isProxy = backStackEntry.arguments?.getBoolean(Screen.ARG_IS_PROXY) ?: false
+            val targetUserId = backStackEntry.arguments?.getString(Screen.ARG_TARGET_USER_ID) ?: ""
+            val targetUserName = backStackEntry.arguments?.getString(Screen.ARG_TARGET_USER_NAME) ?: ""
+            val targetSiteCode = backStackEntry.arguments?.getString(Screen.ARG_TARGET_SITE_CODE) ?: ""
             val punchType = runCatching { PunchType.valueOf(punchTypeName) }.getOrDefault(PunchType.IN)
 
             if (punchCaptureScreen != null) {
@@ -174,6 +178,10 @@ fun AttendanceNavGraph(
                     longitude = lng,
                     distanceMeters = dist,
                     locationType = locationType,
+                    isProxy = isProxy,
+                    targetUserId = targetUserId,
+                    targetUserName = targetUserName,
+                    targetSiteCode = targetSiteCode,
                     onCaptureComplete = {
                         navController.popBackStack()
                     }
@@ -226,6 +234,9 @@ fun AttendanceNavGraph(
                     },
                     onNavigateToAdminPanel = {
                         navController.navigate(Screen.AdminPanel.route)
+                    },
+                    onNavigateToProxyMarkAttendance = {
+                        navController.navigate(Screen.ProxyMarkAttendance.route)
                     }
                 )
             }
@@ -235,6 +246,27 @@ fun AttendanceNavGraph(
             com.company.attendance.feature.admin.AdminScreen(
                 onNavigateBack = {
                     navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.ProxyMarkAttendance.route) {
+            com.company.attendance.feature.proxy.ProxyMarkAttendanceScreen(
+                onBack = { navController.popBackStack() },
+                onLaunchCapture = { punchType, targetUserId, targetUserName, targetSiteCode, lat, lng, dist ->
+                    navController.navigate(
+                        Screen.PunchCapture.createRoute(
+                            punchType = punchType,
+                            locationType = "OFFICE",
+                            latitude = lat,
+                            longitude = lng,
+                            distanceMeters = dist,
+                            isProxy = true,
+                            targetUserId = targetUserId,
+                            targetUserName = targetUserName,
+                            targetSiteCode = targetSiteCode
+                        )
+                    )
                 }
             )
         }

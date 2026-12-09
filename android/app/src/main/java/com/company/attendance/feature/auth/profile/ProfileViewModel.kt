@@ -76,6 +76,7 @@ class ProfileViewModel @Inject constructor(
         val photoVersion = session?.activePhotoVersion ?: tokenStorage.getActivePhotoVersion()
         val isAdmin = tokenStorage.isAdmin()
         val isSupervisor = !isAdmin && tokenStorage.hasPermission("users.manage")
+        val canMarkOthers = tokenStorage.hasPermission("attendance.mark_others")
         val siteCode = session?.siteCode ?: tokenStorage.getSiteCode()
 
         // Check for locally cached profile photo
@@ -90,6 +91,7 @@ class ProfileViewModel @Inject constructor(
                 activePhotoVersion = photoVersion,
                 isAdmin = isAdmin,
                 isSupervisor = isSupervisor,
+                canMarkOthers = canMarkOthers,
                 siteCode = siteCode,
                 profilePhotoBitmap = localPhoto,
                 isLoadingProfile = true
@@ -109,10 +111,12 @@ class ProfileViewModel @Inject constructor(
                     )
                     val refreshedAdmin = tokenStorage.isAdmin()
                     val refreshedSupervisor = !refreshedAdmin && tokenStorage.hasPermission("users.manage")
+                    val refreshedCanMarkOthers = tokenStorage.hasPermission("attendance.mark_others")
                     _uiState.update {
                         it.copy(
                             isAdmin = refreshedAdmin,
-                            isSupervisor = refreshedSupervisor
+                            isSupervisor = refreshedSupervisor,
+                            canMarkOthers = refreshedCanMarkOthers
                         )
                     }
                 }
@@ -319,18 +323,20 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSigningOut = true) }
             val pendingCount = withContext(ioDispatcher) {
-                val punches = punchDao.getAllPendingPunches().size
+                val punches = punchDao.countAllPendingIncludingProxy()
                 val tracking = trackingDao.getUnsyncedCompletedSessions().size
-                punches + tracking
+                val evidence = appDatabase.punchEvidenceDao().countPending()
+                punches + tracking + evidence
             }
 
             if (pendingCount > 0) {
                 // Try automatic sync first
                 runCatching { syncScheduler.triggerSyncNow() }
                 val remainingCount = withContext(ioDispatcher) {
-                    val punches = punchDao.getAllPendingPunches().size
+                    val punches = punchDao.countAllPendingIncludingProxy()
                     val tracking = trackingDao.getUnsyncedCompletedSessions().size
-                    punches + tracking
+                    val evidence = appDatabase.punchEvidenceDao().countPending()
+                    punches + tracking + evidence
                 }
 
                 if (remainingCount > 0) {
@@ -380,6 +386,7 @@ class ProfileViewModel @Inject constructor(
                 trackingDao.clearAllPoints()
                 trackingDao.clearAllStops()
                 appDatabase.punchEvidenceDao().clearAll()
+                appDatabase.proxyRosterDao().clearAll()
             }
 
             // 3. Delete user files (punches, profile photos, caches)

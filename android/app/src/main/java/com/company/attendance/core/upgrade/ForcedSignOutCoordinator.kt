@@ -94,7 +94,7 @@ class ForcedSignOutCoordinator @Inject constructor(
         override fun hasSession(): Boolean = !tokenStorage.getToken().isNullOrBlank()
 
         override suspend fun countRemainingUnsynced(): Int = withContext(Dispatchers.IO) {
-            val punches = punchDao.getAllPendingPunches().size
+            val punches = punchDao.countAllPendingIncludingProxy()
             val sessions = trackingDao.getUnsyncedCompletedSessions().size
             val stopPhotos = trackingDao.countPendingStopPhotos()
             val evidence = punchEvidenceDao.countPending()
@@ -103,8 +103,50 @@ class ForcedSignOutCoordinator @Inject constructor(
 
         override suspend fun syncAllPendingData() {
             withContext(Dispatchers.IO) {
-                // 1. Sync pending punches
+                // 1. Sync pending self & proxy punches
                 runCatching { syncScheduler.triggerSyncNow() }
+                val pendingProxy = runCatching { punchDao.getPendingProxyPunches() }.getOrDefault(emptyList())
+                if (pendingProxy.isNotEmpty() && tokenStorage.hasPermission("attendance.mark_others")) {
+                    runCatching {
+                        val dtoItems = pendingProxy.map { p ->
+                            com.company.attendance.core.network.model.ProxySyncPunchItemDto(
+                                punchUuid = p.punchUuid,
+                                userId = p.userId,
+                                targetUserId = p.userId,
+                                siteCode = p.siteCode ?: tokenStorage.getSiteCode(),
+                                dateLocal = p.dateLocal,
+                                type = p.type,
+                                punchTimeUtc = java.time.Instant.ofEpochMilli(p.punchTimeUtc).toString(),
+                                timeSource = p.timeSource,
+                                timeUnverified = p.timeUnverified,
+                                latitude = p.latitude,
+                                longitude = p.longitude,
+                                distanceM = p.distanceMeters,
+                                matchScore = p.matchScore,
+                                locationType = p.locationType,
+                                shiftType = p.shiftType,
+                                refUserId = p.refUserId,
+                                refPhotoHash = p.refPhotoHash,
+                                refPhotoVersion = p.refPhotoVersion,
+                                frameScores = p.frameScores,
+                                appVersion = com.company.attendance.BuildConfig.VERSION_NAME,
+                                matchScoreRaw = p.matchScoreRaw,
+                                markerLatitude = p.latitude,
+                                markerLongitude = p.longitude,
+                                markerDistanceM = p.markerDistanceMeters
+                            )
+                        }
+                        val resp = apiService.syncProxyPunches(
+                            com.company.attendance.core.network.model.ProxySyncBatchRequestDto(dtoItems)
+                        )
+                        if (resp.isSuccessful && resp.body() != null) {
+                            val synced = resp.body()!!.results
+                                .filter { it.status.equals("ACCEPTED", true) || it.status.equals("DUPLICATE", true) }
+                                .map { it.punchUuid }
+                            if (synced.isNotEmpty()) punchDao.markPunchesSynced(synced)
+                        }
+                    }
+                }
 
                 // 2. Sync completed tracking sessions
                 val unsyncedSessions = runCatching { trackingDao.getUnsyncedCompletedSessions() }.getOrDefault(emptyList())
@@ -208,6 +250,7 @@ class ForcedSignOutCoordinator @Inject constructor(
                     trackingDao.clearAllPoints()
                     trackingDao.clearAllStops()
                     punchEvidenceDao.clearAll()
+                    appDatabase.proxyRosterDao().clearAll()
                 }
 
                 ImageStorageUtils.deleteAllUserData(context)

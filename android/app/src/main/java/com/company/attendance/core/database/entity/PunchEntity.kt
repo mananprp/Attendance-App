@@ -78,6 +78,18 @@ data class PunchEntity(
     val frameScores: String? = null,
 
     @ColumnInfo(name = "match_score_raw")
-    val matchScoreRaw: Float? = null
+    val matchScoreRaw: Float? = null,
+
+    @ColumnInfo(name = "method")
+    val method: String = "SELF", // SELF, SUPERVISOR
+
+    @ColumnInfo(name = "marked_by_user_id")
+    val markedByUserId: String? = null,
+
+    @ColumnInfo(name = "site_code")
+    val siteCode: String? = null,
+
+    @ColumnInfo(name = "marker_distance_m")
+    val markerDistanceMeters: Float? = null
 )
 

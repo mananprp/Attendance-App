@@ -194,4 +194,14 @@ interface AttendanceApiService {
         @Path("stopId") stopId: String,
         @Body request: com.company.attendance.core.network.model.ConfirmStopPhotoDto
     ): Response<com.company.attendance.core.network.model.ConfirmStopPhotoResponseDto>
+
+    @GET("attendance/proxy/roster")
+    suspend fun getProxyRoster(
+        @Query("site_code") siteCode: String
+    ): Response<com.company.attendance.core.network.model.ProxyRosterResponseDto>
+
+    @POST("attendance/proxy/sync")
+    suspend fun syncProxyPunches(
+        @Body request: com.company.attendance.core.network.model.ProxySyncBatchRequestDto
+    ): Response<SyncBatchResponseDto>
 }

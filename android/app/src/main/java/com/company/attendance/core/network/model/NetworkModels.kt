@@ -177,6 +177,8 @@ data class AppConfigResponseDto(
     @SerialName("min_frames_passing") val minFramesPassing: Int? = 2,
     @SerialName("min_pairwise_consistency") val minPairwiseConsistency: Float? = 0.50f,
     @SerialName("min_frame_floor_ratio") val minFrameFloorRatio: Float? = 0.75f,
+    @SerialName("proxy_evidence_required") val proxyEvidenceRequired: Boolean? = true,
+    @SerialName("proxy_min_dominant_face_ratio") val proxyMinDominantFaceRatio: Float? = 2.0f,
     @SerialName("max_failed_attempts") val maxFailedAttempts: Int? = 3,
     @SerialName("cooldown_seconds") val cooldownSeconds: Int? = 60
 )
@@ -336,4 +338,55 @@ data class ConfirmStopPhotoResponseDto(
     @SerialName("stop_id") val stopId: String,
     @SerialName("photo_size") val photoSize: Int,
     @SerialName("photo_uploaded_at") val photoUploadedAt: String
+)
+
+@Serializable
+data class ProxyRosterEmployeeDto(
+    @SerialName("user_id") val userId: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("has_photo") val hasPhoto: Boolean,
+    @SerialName("photo_hash") val photoHash: String? = null,
+    @SerialName("photo_version") val photoVersion: Int? = null,
+    @SerialName("in_time") val inTime: String? = null,
+    @SerialName("out_time") val outTime: String? = null
+)
+
+@Serializable
+data class ProxyRosterResponseDto(
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("date_local") val dateLocal: String,
+    @SerialName("employees") val employees: List<ProxyRosterEmployeeDto>
+)
+
+@Serializable
+data class ProxySyncPunchItemDto(
+    @SerialName("punch_uuid") val punchUuid: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("target_user_id") val targetUserId: String,
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("date_local") val dateLocal: String,
+    @SerialName("type") val type: String,
+    @SerialName("punch_time_utc") val punchTimeUtc: String,
+    @SerialName("time_source") val timeSource: String,
+    @SerialName("time_unverified") val timeUnverified: Boolean,
+    @SerialName("latitude") val latitude: Double,
+    @SerialName("longitude") val longitude: Double,
+    @SerialName("distance_m") val distanceM: Float,
+    @SerialName("match_score") val matchScore: Float,
+    @SerialName("location_type") val locationType: String = "OFFICE",
+    @SerialName("shift_type") val shiftType: String = "GENERAL",
+    @SerialName("ref_user_id") val refUserId: String? = null,
+    @SerialName("ref_photo_hash") val refPhotoHash: String? = null,
+    @SerialName("ref_photo_version") val refPhotoVersion: Int? = null,
+    @SerialName("frame_scores") val frameScores: String? = null,
+    @SerialName("app_version") val appVersion: String? = null,
+    @SerialName("match_score_raw") val matchScoreRaw: Float? = null,
+    @SerialName("marker_latitude") val markerLatitude: Double,
+    @SerialName("marker_longitude") val markerLongitude: Double,
+    @SerialName("marker_distance_m") val markerDistanceM: Float? = null
+)
+
+@Serializable
+data class ProxySyncBatchRequestDto(
+    @SerialName("items") val items: List<ProxySyncPunchItemDto>
 )

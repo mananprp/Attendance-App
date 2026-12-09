@@ -95,6 +95,7 @@ object ImageStorageUtils {
                 File(filesDir, "punches").takeIf { it.exists() }?.deleteRecursively()
                 File(filesDir, "stop_photos").takeIf { it.exists() }?.deleteRecursively()
                 File(filesDir, "punch_evidence").takeIf { it.exists() }?.deleteRecursively()
+                File(filesDir, "proxy_photos").takeIf { it.exists() }?.deleteRecursively()
             }
 
             // 3. Delete all cached image/network files

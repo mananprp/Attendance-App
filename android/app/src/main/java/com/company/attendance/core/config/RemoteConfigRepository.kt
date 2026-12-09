@@ -19,6 +19,8 @@ interface RemoteConfigRepository {
     suspend fun fetchAndCacheConfig(): Result<AppConfig>
     fun getMinPairwiseConsistency(): Float = 0.50f
     fun getMinFrameFloorRatio(): Float = 0.75f
+    fun isProxyEvidenceRequired(): Boolean = true
+    fun getProxyMinDominantFaceRatio(): Float = 2.0f
 }
 
 @Singleton
@@ -30,9 +32,13 @@ class RemoteConfigRepositoryImpl @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var cachedMinPairwiseConsistency: Float = 0.50f
     @Volatile private var cachedMinFrameFloorRatio: Float = 0.75f
+    @Volatile private var cachedProxyEvidenceRequired: Boolean = true
+    @Volatile private var cachedProxyMinDominantFaceRatio: Float = 2.0f
 
     override fun getMinPairwiseConsistency(): Float = cachedMinPairwiseConsistency
     override fun getMinFrameFloorRatio(): Float = cachedMinFrameFloorRatio
+    override fun isProxyEvidenceRequired(): Boolean = cachedProxyEvidenceRequired
+    override fun getProxyMinDominantFaceRatio(): Float = cachedProxyMinDominantFaceRatio
 
     override fun observeConfig(): Flow<AppConfig> {
         return appConfigDao.getConfig().map { entity ->
@@ -85,6 +91,8 @@ class RemoteConfigRepositoryImpl @Inject constructor(
                 appConfigDao.insertOrUpdate(entity)
                 cachedMinPairwiseConsistency = dto.minPairwiseConsistency ?: 0.50f
                 cachedMinFrameFloorRatio = dto.minFrameFloorRatio ?: 0.75f
+                cachedProxyEvidenceRequired = dto.proxyEvidenceRequired ?: true
+                cachedProxyMinDominantFaceRatio = dto.proxyMinDominantFaceRatio ?: 2.0f
                 entity.toDomain()
             }
         } catch (e: Exception) {

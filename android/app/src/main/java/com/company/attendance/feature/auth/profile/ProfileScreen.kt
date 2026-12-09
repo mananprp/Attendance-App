@@ -105,6 +105,7 @@ fun ProfileScreen(
     onNavigateToGallery: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToAdminPanel: () -> Unit = {},
+    onNavigateToProxyMarkAttendance: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -123,6 +124,7 @@ fun ProfileScreen(
         onSignOutClick = viewModel::signOut,
         onNavigateToGallery = onNavigateToGallery,
         onNavigateToAdminPanel = onNavigateToAdminPanel,
+        onNavigateToProxyMarkAttendance = onNavigateToProxyMarkAttendance,
         onDismissSuccess = viewModel::dismissSuccessMessage,
         modifier = modifier
     )
@@ -183,6 +185,7 @@ fun ProfileScreenContent(
     onSignOutClick: () -> Unit,
     onNavigateToGallery: () -> Unit,
     onNavigateToAdminPanel: () -> Unit,
+    onNavigateToProxyMarkAttendance: () -> Unit = {},
     onDismissSuccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -408,6 +411,21 @@ fun ProfileScreenContent(
                             title = if (uiState.isAdmin) "Admin Console" else "Supervisor Console",
                             subtitle = "Manage sites, employees & credentials",
                             onClick = onNavigateToAdminPanel
+                        )
+                    }
+
+                    if (uiState.canMarkOthers) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(AppBorder)
+                        )
+                        ProfileOptionRow(
+                            icon = Icons.Default.Business,
+                            title = "Mark Attendance",
+                            subtitle = "Mark IN/OUT for site employees",
+                            onClick = onNavigateToProxyMarkAttendance
                         )
                     }
                 }

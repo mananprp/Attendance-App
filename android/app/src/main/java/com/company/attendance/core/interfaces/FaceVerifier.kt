@@ -123,7 +123,11 @@ interface FaceVerifier {
     /**
      * Starts a real-time streaming punch session that processes camera frames concurrently during video recording.
      */
-    fun startStreamingSession(scope: kotlinx.coroutines.CoroutineScope): com.company.attendance.face.verifier.StreamingPunchSession
+    fun startStreamingSession(
+        scope: kotlinx.coroutines.CoroutineScope,
+        isProxyMode: Boolean = false,
+        minDominantFaceRatio: Float = 2.0f
+    ): com.company.attendance.face.verifier.StreamingPunchSession
 
     /**
      * Releases any in-memory ONNX session native memory.

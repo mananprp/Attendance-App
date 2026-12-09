@@ -49,7 +49,9 @@ class PunchCaptureViewModel @Inject constructor(
     private val punchRepository: PunchRepository,
     private val faceReferenceManager: FaceReferenceManager,
     private val punchAttemptGuard: PunchAttemptGuard,
-    private val punchEvidenceDao: com.company.attendance.core.database.dao.PunchEvidenceDao
+    private val punchEvidenceDao: com.company.attendance.core.database.dao.PunchEvidenceDao,
+    private val punchDao: com.company.attendance.core.database.dao.PunchDao,
+    private val proxyRosterCacheRepository: com.company.attendance.feature.proxy.ProxyRosterCacheRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PunchCaptureUiState())
@@ -63,6 +65,13 @@ class PunchCaptureViewModel @Inject constructor(
     private var targetLongitude: Double = 0.0
     private var targetDistanceMeters: Float = 0.0f
     private var targetLocationType: String = "OFFICE"
+    private var isProxyMode: Boolean = false
+    private var targetUserId: String = ""
+    private var targetUserName: String = ""
+    private var targetSiteCode: String = ""
+    private var verifiedProxyEmbeddingBytes: ByteArray? = null
+    private var verifiedProxyPhotoHash: String? = null
+    private var verifiedProxyPhotoVersion: Int? = null
 
     private var currentStreamingSession: com.company.attendance.face.verifier.StreamingPunchSession? = null
     private var sampledFramesCount: Int = 0
@@ -86,20 +95,37 @@ class PunchCaptureViewModel @Inject constructor(
         latitude: Double = 0.0,
         longitude: Double = 0.0,
         distanceMeters: Float = 0.0f,
-        locationType: String = "OFFICE"
+        locationType: String = "OFFICE",
+        isProxy: Boolean = false,
+        proxyTargetUserId: String = "",
+        proxyTargetUserName: String = "",
+        proxyTargetSiteCode: String = ""
     ) {
         targetPunchType = punchType
         targetLatitude = latitude
         targetLongitude = longitude
         targetDistanceMeters = distanceMeters
         targetLocationType = locationType
+        isProxyMode = isProxy
+        targetUserId = proxyTargetUserId
+        targetUserName = proxyTargetUserName
+        targetSiteCode = proxyTargetSiteCode
+        verifiedProxyEmbeddingBytes = null
+        verifiedProxyPhotoHash = null
+        verifiedProxyPhotoVersion = null
 
         _uiState.update {
             it.copy(
                 punchType = punchType,
                 step = CaptureStep.INITIALIZING,
                 failureMessage = null,
-                failureReason = null
+                failureReason = null,
+                isProxyMode = isProxy,
+                targetUserId = proxyTargetUserId,
+                targetUserName = proxyTargetUserName,
+                targetSiteCode = proxyTargetSiteCode,
+                targetPhotoBitmap = null,
+                successHeadline = null
             )
         }
 
@@ -126,9 +152,9 @@ class PunchCaptureViewModel @Inject constructor(
             // Warm up ONNX runtime sessions in parallel with embedding retrieval
             faceVerifier.prepare()
 
-            // 2. Validate reference face proof via FaceReferenceManager (Fail-closed)
-            val userId = tokenStorage.getUserId() ?: ""
-            if (userId.isBlank()) {
+            // 2. Validate reference face proof (Proxy vs Self)
+            val callerUserId = tokenStorage.getUserId() ?: ""
+            if (callerUserId.isBlank()) {
                 _uiState.update {
                     it.copy(
                         step = CaptureStep.FAILURE,
@@ -140,8 +166,33 @@ class PunchCaptureViewModel @Inject constructor(
                 return@launch
             }
 
-            // Check retry cooldown guard
-            val cooldown = punchAttemptGuard.checkCooldown(userId)
+            if (isProxyMode && !tokenStorage.hasPermission("attendance.mark_others")) {
+                _uiState.update {
+                    it.copy(
+                        step = CaptureStep.FAILURE,
+                        failureTitle = "Permission Required",
+                        failureMessage = "You no longer have permission to mark attendance for others.",
+                        failureReason = "Missing attendance.mark_others permission."
+                    )
+                }
+                return@launch
+            }
+
+            val subjectId = if (isProxyMode) targetUserId else callerUserId
+            if (subjectId.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        step = CaptureStep.FAILURE,
+                        failureTitle = "Employee Required",
+                        failureMessage = "No employee selected for attendance capture.",
+                        failureReason = "Target employee ID missing."
+                    )
+                }
+                return@launch
+            }
+
+            // Check retry cooldown guard (keyed by target employee in proxy mode)
+            val cooldown = punchAttemptGuard.checkCooldown(subjectId)
             if (cooldown.isBlocked) {
                 _uiState.update {
                     it.copy(
@@ -154,32 +205,54 @@ class PunchCaptureViewModel @Inject constructor(
                 return@launch
             }
 
-            val isValid = faceReferenceManager.validateLocalReference(userId)
-            if (!isValid) {
-                val ensureResult = faceReferenceManager.ensureReference(userId)
-                if (ensureResult !is ReferenceResult.Success) {
-                    _uiState.update {
-                        it.copy(
-                            step = CaptureStep.FAILURE,
-                            failureTitle = "Face Profile Required",
-                            failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
-                            failureReason = "Face profile proof could not be verified."
-                        )
+            if (isProxyMode) {
+                when (val validation = proxyRosterCacheRepository.verifyEmployeeReference(targetUserId)) {
+                    is com.company.attendance.feature.proxy.ProxyRefValidationResult.Invalid -> {
+                        _uiState.update {
+                            it.copy(
+                                step = CaptureStep.FAILURE,
+                                failureTitle = "Employee Photo Required",
+                                failureMessage = validation.reason,
+                                failureReason = validation.reason
+                            )
+                        }
+                        return@launch
                     }
-                    return@launch
+                    is com.company.attendance.feature.proxy.ProxyRefValidationResult.Valid -> {
+                        verifiedProxyEmbeddingBytes = validation.employee.embedding
+                        verifiedProxyPhotoHash = validation.employee.photoHash
+                        verifiedProxyPhotoVersion = validation.employee.photoVersion
+                        _uiState.update { it.copy(targetPhotoBitmap = validation.photoBitmap) }
+                    }
                 }
             } else {
-                val embeddingResult = faceReferenceManager.verifyEmbeddingMatchesPhoto(userId)
-                if (embeddingResult is EmbeddingVerificationResult.Mismatch) {
-                    _uiState.update {
-                        it.copy(
-                            step = CaptureStep.FAILURE,
-                            failureTitle = "Face Profile Required",
-                            failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
-                            failureReason = "Face profile proof could not be verified."
-                        )
+                val isValid = faceReferenceManager.validateLocalReference(callerUserId)
+                if (!isValid) {
+                    val ensureResult = faceReferenceManager.ensureReference(callerUserId)
+                    if (ensureResult !is ReferenceResult.Success) {
+                        _uiState.update {
+                            it.copy(
+                                step = CaptureStep.FAILURE,
+                                failureTitle = "Face Profile Required",
+                                failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
+                                failureReason = "Face profile proof could not be verified."
+                            )
+                        }
+                        return@launch
                     }
-                    return@launch
+                } else {
+                    val embeddingResult = faceReferenceManager.verifyEmbeddingMatchesPhoto(callerUserId)
+                    if (embeddingResult is EmbeddingVerificationResult.Mismatch) {
+                        _uiState.update {
+                            it.copy(
+                                step = CaptureStep.FAILURE,
+                                failureTitle = "Face Profile Required",
+                                failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
+                                failureReason = "Face profile proof could not be verified."
+                            )
+                        }
+                        return@launch
+                    }
                 }
             }
 
@@ -215,7 +288,11 @@ class PunchCaptureViewModel @Inject constructor(
         if (_uiState.value.step != CaptureStep.READY) return
 
         currentStreamingSession?.cancel()
-        currentStreamingSession = faceVerifier.startStreamingSession(viewModelScope)
+        currentStreamingSession = faceVerifier.startStreamingSession(
+            scope = viewModelScope,
+            isProxyMode = isProxyMode,
+            minDominantFaceRatio = remoteConfigRepository.getProxyMinDominantFaceRatio()
+        )
 
         sampledFramesCount = 0
         captureStartTimeMs = System.currentTimeMillis()
@@ -285,47 +362,91 @@ class PunchCaptureViewModel @Inject constructor(
                 return@launch
             }
 
-            // Strictly validate reference against proof
-            if (overrideReferenceEmbeddingBytes == null) {
-                val isValid = faceReferenceManager.validateLocalReference(currentUserId)
-                if (!isValid) {
-                    val ensureResult = faceReferenceManager.ensureReference(currentUserId)
-                    if (ensureResult !is ReferenceResult.Success) {
-                        _uiState.update {
-                            it.copy(
-                                step = CaptureStep.FAILURE,
-                                failureTitle = "Face Profile Required",
-                                failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
-                                failureReason = "Face profile proof could not be verified."
-                            )
-                        }
-                        return@launch
-                    }
-                }
-            }
-
-            val userEntity = userLocalDao.getUserDirect(currentUserId)
-
-            // Direct Employee ID cross-check against profile owner
-            if (overrideReferenceEmbeddingBytes == null && userEntity != null && !userEntity.ownerUserId.equals(currentUserId, ignoreCase = true)) {
+            if (isProxyMode && !tokenStorage.hasPermission("attendance.mark_others")) {
                 _uiState.update {
                     it.copy(
                         step = CaptureStep.FAILURE,
-                        failureTitle = "Account Mismatch",
-                        failureMessage = "Stored face profile does not belong to logged-in employee ($currentUserId). Connect to the internet once to refresh.",
-                        failureReason = "Employee ID mismatch: expected $currentUserId, found ${userEntity.ownerUserId ?: "none"}."
+                        failureTitle = "Permission Required",
+                        failureMessage = "You no longer have permission to mark attendance for others.",
+                        failureReason = "Missing attendance.mark_others permission."
                     )
                 }
                 return@launch
             }
 
-            val finalEmbeddingBytes = overrideReferenceEmbeddingBytes ?: userEntity?.referenceEmbedding
+            val finalEmbeddingBytes: ByteArray? = if (isProxyMode) {
+                val existing = overrideReferenceEmbeddingBytes ?: verifiedProxyEmbeddingBytes
+                if (existing != null && existing.isNotEmpty()) {
+                    existing
+                } else {
+                    when (val validation = proxyRosterCacheRepository.verifyEmployeeReference(targetUserId)) {
+                        is com.company.attendance.feature.proxy.ProxyRefValidationResult.Valid -> {
+                            verifiedProxyEmbeddingBytes = validation.employee.embedding
+                            verifiedProxyPhotoHash = validation.employee.photoHash
+                            verifiedProxyPhotoVersion = validation.employee.photoVersion
+                            validation.employee.embedding
+                        }
+                        is com.company.attendance.feature.proxy.ProxyRefValidationResult.Invalid -> {
+                            _uiState.update {
+                                it.copy(
+                                    step = CaptureStep.FAILURE,
+                                    failureTitle = "Employee Photo Required",
+                                    failureMessage = validation.reason,
+                                    failureReason = validation.reason
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                }
+            } else {
+                // Strictly validate reference against proof
+                if (overrideReferenceEmbeddingBytes == null) {
+                    val isValid = faceReferenceManager.validateLocalReference(currentUserId)
+                    if (!isValid) {
+                        val ensureResult = faceReferenceManager.ensureReference(currentUserId)
+                        if (ensureResult !is ReferenceResult.Success) {
+                            _uiState.update {
+                                it.copy(
+                                    step = CaptureStep.FAILURE,
+                                    failureTitle = "Face Profile Required",
+                                    failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
+                                    failureReason = "Face profile proof could not be verified."
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                }
+
+                val userEntity = userLocalDao.getUserDirect(currentUserId)
+
+                // Direct Employee ID cross-check against profile owner
+                if (overrideReferenceEmbeddingBytes == null && userEntity != null && !userEntity.ownerUserId.equals(currentUserId, ignoreCase = true)) {
+                    _uiState.update {
+                        it.copy(
+                            step = CaptureStep.FAILURE,
+                            failureTitle = "Account Mismatch",
+                            failureMessage = "Stored face profile does not belong to logged-in employee ($currentUserId). Connect to the internet once to refresh.",
+                            failureReason = "Employee ID mismatch: expected $currentUserId, found ${userEntity.ownerUserId ?: "none"}."
+                        )
+                    }
+                    return@launch
+                }
+
+                overrideReferenceEmbeddingBytes ?: userEntity?.referenceEmbedding
+            }
+
             if (finalEmbeddingBytes == null || finalEmbeddingBytes.isEmpty()) {
                 _uiState.update {
                     it.copy(
                         step = CaptureStep.FAILURE,
                         failureTitle = "Profile Photo Missing",
-                        failureMessage = "No reference facial embedding found for your account. Please complete onboarding.",
+                        failureMessage = if (isProxyMode) {
+                            "No registered photo, ask them to enroll"
+                        } else {
+                            "No reference facial embedding found for your account. Please complete onboarding."
+                        },
                         failureReason = "Reference embedding not found in local storage."
                     )
                 }
@@ -336,7 +457,11 @@ class PunchCaptureViewModel @Inject constructor(
             val config = remoteConfigRepository.getConfig()
             val threshold = config.matchThreshold
             val minFrames = config.minFramesPassing
-            val captureEvidence = tokenStorage.isEvidenceCaptureEnabled()
+            val captureEvidence = if (isProxyMode) {
+                remoteConfigRepository.isProxyEvidenceRequired()
+            } else {
+                tokenStorage.isEvidenceCaptureEnabled()
+            }
             val minPairwise = remoteConfigRepository.getMinPairwiseConsistency()
             val minFloorRatio = remoteConfigRepository.getMinFrameFloorRatio()
 
@@ -388,43 +513,87 @@ class PunchCaptureViewModel @Inject constructor(
                 val formattedDate = zonedDateTime.format(dateFormatter)
 
                 // 3. Record punch in Room database
-                val userId = tokenStorage.getUserId() ?: ""
-                val userEntity = if (userId.isNotBlank()) userLocalDao.getUserDirect(userId) else null
-                punchAttemptGuard.recordSuccess(userId)
+                val callerUserId = tokenStorage.getUserId() ?: ""
+                val subjectId = if (isProxyMode) targetUserId else callerUserId
+                punchAttemptGuard.recordSuccess(subjectId)
                 _uiState.update { it.copy(isSavingPunch = true) }
 
                 val frameScoresStr = result.frameScores.takeIf { it.isNotEmpty() }?.joinToString(",")
                 val rawBestScore = result.frameScores.maxOrNull()
 
-                val recordResult = punchRepository.recordPunch(
-                    userId = userId,
-                    punchType = targetPunchType,
-                    time = trustedTime,
-                    latitude = targetLatitude,
-                    longitude = targetLongitude,
-                    distanceMeters = targetDistanceMeters,
-                    matchScore = result.score,
-                    capturedImagePath = imagePath,
-                    locationType = targetLocationType,
-                    refUserId = userEntity?.ownerUserId ?: userId,
-                    refPhotoHash = userEntity?.photoHash,
-                    refPhotoVersion = userEntity?.photoVersion,
-                    frameScores = frameScoresStr,
-                    matchScoreRaw = rawBestScore
-                )
+                val recordResult: Result<String> = if (isProxyMode) {
+                    runCatching {
+                        val isoTimeUtc = Instant.ofEpochMilli(trustedTime.epochMillis).toString()
+                        val proxyPunch = com.company.attendance.core.database.entity.PunchEntity(
+                            punchUuid = java.util.UUID.randomUUID().toString(),
+                            userId = targetUserId,
+                            dateLocal = zonedDateTime.toLocalDate().toString(),
+                            type = targetPunchType.name,
+                            punchTimeUtc = trustedTime.epochMillis,
+                            timeSource = trustedTime.source.name,
+                            timeUnverified = trustedTime.isUnverified,
+                            latitude = targetLatitude,
+                            longitude = targetLongitude,
+                            distanceMeters = targetDistanceMeters,
+                            matchScore = result.score,
+                            imagePath = imagePath,
+                            syncStatus = "PENDING",
+                            locationType = "OFFICE",
+                            refUserId = targetUserId,
+                            refPhotoHash = verifiedProxyPhotoHash,
+                            refPhotoVersion = verifiedProxyPhotoVersion,
+                            frameScores = frameScoresStr,
+                            matchScoreRaw = rawBestScore,
+                            method = "SUPERVISOR",
+                            markedByUserId = callerUserId,
+                            siteCode = targetSiteCode.ifBlank { null },
+                            markerDistanceMeters = targetDistanceMeters
+                        )
+                        punchDao.insertPunch(proxyPunch)
+                        proxyRosterCacheRepository.markLocalTodayStatus(
+                            userId = targetUserId,
+                            type = targetPunchType.name,
+                            isoTimeUtc = isoTimeUtc
+                        )
+                        proxyPunch.punchUuid
+                    }
+                } else {
+                    val userEntity = if (callerUserId.isNotBlank()) userLocalDao.getUserDirect(callerUserId) else null
+                    punchRepository.recordPunch(
+                        userId = callerUserId,
+                        punchType = targetPunchType,
+                        time = trustedTime,
+                        latitude = targetLatitude,
+                        longitude = targetLongitude,
+                        distanceMeters = targetDistanceMeters,
+                        matchScore = result.score,
+                        capturedImagePath = imagePath,
+                        locationType = targetLocationType,
+                        refUserId = userEntity?.ownerUserId ?: callerUserId,
+                        refPhotoHash = userEntity?.photoHash,
+                        refPhotoVersion = userEntity?.photoVersion,
+                        frameScores = frameScoresStr,
+                        matchScoreRaw = rawBestScore
+                    ).map { it.punchUuid }
+                }
 
                 _uiState.update { it.copy(isSavingPunch = false) }
 
                 if (recordResult.isSuccess) {
-                    val savedPunch = recordResult.getOrNull()
-                    if (savedPunch != null && tokenStorage.isEvidenceCaptureEnabled() && result.evidenceFrames.isNotEmpty()) {
+                    val savedPunchUuid = recordResult.getOrNull()
+                    val shouldSaveEvidence = if (isProxyMode) {
+                        remoteConfigRepository.isProxyEvidenceRequired()
+                    } else {
+                        tokenStorage.isEvidenceCaptureEnabled()
+                    }
+                    if (!savedPunchUuid.isNullOrBlank() && shouldSaveEvidence && result.evidenceFrames.isNotEmpty()) {
                         runCatching {
                             val dir = java.io.File(context.filesDir, "punch_evidence").apply { mkdirs() }
                             val entities = result.evidenceFrames.mapNotNull { frame ->
-                                val outFile = java.io.File(dir, "${savedPunch.punchUuid}_frame_${frame.frameIndex}.jpg")
+                                val outFile = java.io.File(dir, "${savedPunchUuid}_frame_${frame.frameIndex}.jpg")
                                 outFile.writeBytes(frame.jpegBytes)
                                 com.company.attendance.core.database.entity.PunchEvidenceEntity(
-                                    punchId = savedPunch.punchUuid,
+                                    punchId = savedPunchUuid,
                                     frameIndex = frame.frameIndex,
                                     filePath = outFile.absolutePath,
                                     frameScore = frame.frameScore,
@@ -437,6 +606,9 @@ class PunchCaptureViewModel @Inject constructor(
                             }
                         }
                     }
+                    if (isProxyMode) {
+                        com.company.attendance.sync.worker.ProxySyncWorker.enqueue(context)
+                    }
                     _uiState.update {
                         it.copy(
                             step = CaptureStep.SUCCESS,
@@ -445,7 +617,12 @@ class PunchCaptureViewModel @Inject constructor(
                             recordedTimeFormatted = formattedTime,
                             recordedDateFormatted = formattedDate,
                             isTimeUnverified = trustedTime.isUnverified,
-                            capturedImagePreview = result.alignedFaceBitmap
+                            capturedImagePreview = result.alignedFaceBitmap,
+                            successHeadline = if (isProxyMode) {
+                                "Marked ${targetPunchType.name} for $targetUserName at $formattedTime"
+                            } else {
+                                null
+                            }
                         )
                     }
                 } else {
@@ -473,9 +650,9 @@ class PunchCaptureViewModel @Inject constructor(
 
             is FaceVerificationResult.Mismatch -> {
                 val config = remoteConfigRepository.getConfig()
-                val currentUserId = tokenStorage.getUserId() ?: ""
+                val subjectId = if (isProxyMode) targetUserId else (tokenStorage.getUserId() ?: "")
                 val cooldown = punchAttemptGuard.recordFailure(
-                    userId = currentUserId,
+                    userId = subjectId,
                     maxAttempts = config.maxFailedAttempts,
                     cooldownSeconds = config.cooldownSeconds
                 )
@@ -520,7 +697,11 @@ class PunchCaptureViewModel @Inject constructor(
                     it.copy(
                         step = CaptureStep.FAILURE,
                         failureTitle = "Multiple Faces Detected",
-                        failureMessage = "Detected ${result.faceCount} faces in the camera frame. Only the employee should be visible.",
+                        failureMessage = if (isProxyMode) {
+                            "Only ${targetUserName.ifBlank { "the employee" }} should be in frame"
+                        } else {
+                            "Detected ${result.faceCount} faces in the camera frame. Only the employee should be visible."
+                        },
                         failureReason = "Single person constraint violated (${result.faceCount} faces detected)."
                     )
                 }

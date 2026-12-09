@@ -24,6 +24,7 @@ data class ProfileUiState(
     val profilePhotoBitmap: Bitmap? = null,
     val isAdmin: Boolean = false,
     val isSupervisor: Boolean = false,
+    val canMarkOthers: Boolean = false,
     val siteCode: String = "",
     val successMessage: String? = null,
     val isSigningOut: Boolean = false,

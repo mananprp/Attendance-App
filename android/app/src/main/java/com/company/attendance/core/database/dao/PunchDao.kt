@@ -12,17 +12,23 @@ interface PunchDao {
     @Query("SELECT * FROM punches WHERE punch_uuid = :punchUuid")
     suspend fun getPunch(punchUuid: String): PunchEntity?
 
-    @Query("SELECT * FROM punches WHERE user_id = :userId AND date_local = :dateLocal ORDER BY punch_time_utc ASC")
+    @Query("SELECT * FROM punches WHERE user_id = :userId AND date_local = :dateLocal AND method = 'SELF' ORDER BY punch_time_utc ASC")
     fun getPunchesForDate(userId: String, dateLocal: String): Flow<List<PunchEntity>>
 
-    @Query("SELECT * FROM punches WHERE user_id = :userId AND date_local = :dateLocal ORDER BY punch_time_utc ASC")
+    @Query("SELECT * FROM punches WHERE user_id = :userId AND date_local = :dateLocal AND method = 'SELF' ORDER BY punch_time_utc ASC")
     suspend fun getPunchesForDateDirect(userId: String, dateLocal: String): List<PunchEntity>
 
-    @Query("SELECT * FROM punches WHERE user_id = :userId AND (sync_status = 'PENDING' OR sync_status = 'FAILED') ORDER BY created_at ASC")
+    @Query("SELECT * FROM punches WHERE user_id = :userId AND method = 'SELF' AND (sync_status = 'PENDING' OR sync_status = 'FAILED') ORDER BY created_at ASC")
     suspend fun getPendingPunches(userId: String): List<PunchEntity>
 
-    @Query("SELECT * FROM punches WHERE sync_status = 'PENDING' OR sync_status = 'FAILED' ORDER BY created_at ASC")
+    @Query("SELECT * FROM punches WHERE method = 'SELF' AND (sync_status = 'PENDING' OR sync_status = 'FAILED') ORDER BY created_at ASC")
     suspend fun getAllPendingPunches(): List<PunchEntity>
+
+    @Query("SELECT * FROM punches WHERE method = 'SUPERVISOR' AND (sync_status = 'PENDING' OR sync_status = 'FAILED') ORDER BY created_at ASC")
+    suspend fun getPendingProxyPunches(): List<PunchEntity>
+
+    @Query("SELECT COUNT(*) FROM punches WHERE sync_status = 'PENDING' OR sync_status = 'FAILED'")
+    suspend fun countAllPendingIncludingProxy(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPunch(punch: PunchEntity)

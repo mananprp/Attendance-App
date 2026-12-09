@@ -47,14 +47,20 @@ class FaceVerifierImpl(
         true
     }
 
-    override fun startStreamingSession(scope: kotlinx.coroutines.CoroutineScope): StreamingPunchSession {
+    override fun startStreamingSession(
+        scope: kotlinx.coroutines.CoroutineScope,
+        isProxyMode: Boolean,
+        minDominantFaceRatio: Float
+    ): StreamingPunchSession {
         return StreamingPunchSession(
             sessionManager = sessionManager,
             scrfdDetector = scrfdDetector,
             landmarkRunner = landmarkRunner,
             arcFaceEmbedder = arcFaceEmbedder,
             livenessEngine = livenessEngine,
-            scope = scope
+            scope = scope,
+            isProxyMode = isProxyMode,
+            minDominantFaceRatio = minDominantFaceRatio
         )
     }
 

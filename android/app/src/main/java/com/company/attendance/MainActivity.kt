@@ -41,6 +41,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var forcedSignOutCoordinator: com.company.attendance.core.upgrade.ForcedSignOutCoordinator
 
+    @Inject
+    lateinit var proxyRosterCacheRepository: com.company.attendance.feature.proxy.ProxyRosterCacheRepository
+
     private val availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
     private val pendingForcedSignOutNotice = MutableStateFlow<String?>(null)
     private lateinit var updateDownloader: AppUpdateDownloader
@@ -175,6 +178,11 @@ class MainActivity : ComponentActivity() {
                         permissions = p.permissions.toSet(),
                         evidenceCaptureEnabled = p.evidenceCaptureEnabled
                     )
+                    if (tokenStorage.hasPermission("attendance.mark_others")) {
+                        proxyRosterCacheRepository.syncAllAccessibleSites()
+                    } else {
+                        proxyRosterCacheRepository.wipeAll()
+                    }
                 }
             } catch (_: Exception) {
                 // Offline or transient error: keep stored permissions

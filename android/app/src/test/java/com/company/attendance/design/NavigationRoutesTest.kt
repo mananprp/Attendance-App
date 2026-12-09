@@ -20,14 +20,15 @@ class NavigationRoutesTest {
         assertEquals("tracker", Screen.Tracker.route)
         assertEquals("profile_settings", Screen.ProfileSettings.route)
         assertEquals("admin_panel", Screen.AdminPanel.route)
+        assertEquals("proxy_mark_attendance", Screen.ProxyMarkAttendance.route)
         assertEquals("component_gallery", Screen.ComponentGallery.route)
 
         assertEquals(
-            "punch_capture/IN?locationType=OFFICE&lat=0.0&lng=0.0&dist=0.0",
+            "punch_capture/IN?locationType=OFFICE&lat=0.0&lng=0.0&dist=0.0&isProxy=false&targetUserId=&targetUserName=&targetSiteCode=",
             Screen.PunchCapture.createRoute(PunchType.IN)
         )
         assertEquals(
-            "punch_capture/OUT?locationType=OFFICE&lat=0.0&lng=0.0&dist=0.0",
+            "punch_capture/OUT?locationType=OFFICE&lat=0.0&lng=0.0&dist=0.0&isProxy=false&targetUserId=&targetUserName=&targetSiteCode=",
             Screen.PunchCapture.createRoute(PunchType.OUT)
         )
     }

@@ -38,7 +38,9 @@ class StreamingPunchSession(
     private val landmarkRunner: Landmark3DRunner,
     private val arcFaceEmbedder: ArcFaceEmbedder,
     private val livenessEngine: LivenessEngine,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val isProxyMode: Boolean = false,
+    private val minDominantFaceRatio: Float = DominantFaceRule.DEFAULT_MIN_DOMINANT_FACE_RATIO
 ) {
     private val frameQueue = Channel<Bitmap>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val frameRecords = Collections.synchronizedList(mutableListOf<FrameRecord>())
@@ -54,6 +56,7 @@ class StreamingPunchSession(
     private val recognitionCandidates = Collections.synchronizedList(mutableListOf<ArcFaceCandidate>())
 
     private var multipleFacesCount = 0
+    private var proxyDominantFaceViolated = false
     private var sampledDetectionsCount = 0
     private var isCancelled = false
 
@@ -80,7 +83,15 @@ class StreamingPunchSession(
                                 val sorted = detections.sortedByDescending { it.area }
                                 val main = sorted[0]
 
-                                if (sorted.size > 1 && sorted[1].area > 0.3f * main.area) {
+                                if (isProxyMode) {
+                                    if (!DominantFaceRule.checkDominantFace(sorted.map { it.area }, minDominantFaceRatio)) {
+                                        multipleFacesCount++
+                                        proxyDominantFaceViolated = true
+                                    } else if (main.score >= 0.50f) {
+                                        trackedBox = main.bbox
+                                        lastDetectionKps = main.kps
+                                    }
+                                } else if (sorted.size > 1 && sorted[1].area > 0.3f * main.area) {
                                     multipleFacesCount++
                                 } else if (main.score >= 0.50f) {
                                     trackedBox = main.bbox
@@ -171,8 +182,8 @@ class StreamingPunchSession(
         }
 
         StageTimer.time("Post-Capture Final Verification") {
-            if (sampledDetectionsCount > 0 && multipleFacesCount > 0.3f * sampledDetectionsCount) {
-                return@withContext FaceVerificationResult.MultipleFacesDetected(multipleFacesCount)
+            if ((isProxyMode && proxyDominantFaceViolated) || (sampledDetectionsCount > 0 && multipleFacesCount > 0.3f * sampledDetectionsCount)) {
+                return@withContext FaceVerificationResult.MultipleFacesDetected(multipleFacesCount.coerceAtLeast(2))
             }
 
             if (frameRecords.isEmpty() || recognitionCandidates.isEmpty()) {

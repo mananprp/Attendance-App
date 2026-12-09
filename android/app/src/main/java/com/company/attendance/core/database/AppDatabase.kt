@@ -4,12 +4,14 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.company.attendance.core.database.dao.AppConfigDao
 import com.company.attendance.core.database.dao.DaySummaryDao
+import com.company.attendance.core.database.dao.ProxyRosterDao
 import com.company.attendance.core.database.dao.PunchDao
 import com.company.attendance.core.database.dao.PunchEvidenceDao
 import com.company.attendance.core.database.dao.TrackingDao
 import com.company.attendance.core.database.dao.UserLocalDao
 import com.company.attendance.core.database.entity.AppConfigEntity
 import com.company.attendance.core.database.entity.DaySummaryEntity
+import com.company.attendance.core.database.entity.ProxyRosterEmployeeEntity
 import com.company.attendance.core.database.entity.PunchEntity
 import com.company.attendance.core.database.entity.PunchEvidenceEntity
 import com.company.attendance.core.database.entity.TrackingPointEntity
@@ -29,9 +31,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackingSessionEntity::class,
         TrackingPointEntity::class,
         TrackingStopEntity::class,
-        PunchEvidenceEntity::class
+        PunchEvidenceEntity::class,
+        ProxyRosterEmployeeEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,6 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun appConfigDao(): AppConfigDao
     abstract fun trackingDao(): TrackingDao
     abstract fun punchEvidenceDao(): PunchEvidenceDao
+    abstract fun proxyRosterDao(): ProxyRosterDao
 
     companion object {
         const val DATABASE_NAME = "attendance_app.db"
@@ -148,6 +152,36 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_punch_evidence_punch_frame ON punch_evidence(punch_id, frame_index)"
+                )
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE punches ADD COLUMN method TEXT NOT NULL DEFAULT 'SELF'")
+                db.execSQL("ALTER TABLE punches ADD COLUMN marked_by_user_id TEXT")
+                db.execSQL("ALTER TABLE punches ADD COLUMN site_code TEXT")
+                db.execSQL("ALTER TABLE punches ADD COLUMN marker_distance_m REAL")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS proxy_roster_cache (
+                        user_id TEXT PRIMARY KEY NOT NULL,
+                        display_name TEXT NOT NULL,
+                        site_code TEXT NOT NULL,
+                        has_photo INTEGER NOT NULL DEFAULT 0,
+                        photo_hash TEXT,
+                        photo_version INTEGER,
+                        embedding BLOB,
+                        photo_path TEXT,
+                        in_time_utc TEXT,
+                        out_time_utc TEXT,
+                        last_accessed_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_proxy_roster_site ON proxy_roster_cache(site_code)"
                 )
             }
         }
