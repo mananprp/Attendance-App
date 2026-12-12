@@ -90,6 +90,21 @@ data class PunchEntity(
     val siteCode: String? = null,
 
     @ColumnInfo(name = "marker_distance_m")
-    val markerDistanceMeters: Float? = null
+    val markerDistanceMeters: Float? = null,
+
+    @ColumnInfo(name = "sync_error")
+    val syncError: String? = null,
+
+    @ColumnInfo(name = "sync_error_code")
+    val syncErrorCode: String? = null,
+
+    @ColumnInfo(name = "shift_id")
+    val shiftId: Int? = null,
+
+    @ColumnInfo(name = "shift_name")
+    val shiftName: String? = null,
+
+    @ColumnInfo(name = "shift_date")
+    val shiftDate: String? = null
 )
 

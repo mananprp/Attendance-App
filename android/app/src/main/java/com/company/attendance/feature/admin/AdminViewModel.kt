@@ -494,6 +494,7 @@ class AdminViewModel @Inject constructor(
 
     fun updateSite(
         officeId: String,
+        newOfficeId: String? = null,
         name: String,
         latitude: Double,
         longitude: Double,
@@ -501,6 +502,7 @@ class AdminViewModel @Inject constructor(
         requiredManpower: Int? = null
     ) {
         val trimmedName = name.trim()
+        val trimmedNewCode = newOfficeId?.trim()?.uppercase()
         if (trimmedName.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Site name cannot be blank.") }
             return
@@ -510,6 +512,7 @@ class AdminViewModel @Inject constructor(
             _uiState.update { it.copy(isActionLoading = true, errorMessage = null) }
             try {
                 val request = UpdateSiteRequestDto(
+                    officeId = trimmedNewCode?.takeIf { it.isNotBlank() && it != officeId },
                     name = trimmedName,
                     latitude = latitude,
                     longitude = longitude,
@@ -616,12 +619,14 @@ class AdminViewModel @Inject constructor(
 
     fun updateUser(
         userId: String,
+        newUserId: String? = null,
         name: String,
         role: String,
         siteCode: String,
         siteCodes: List<String>
     ) {
         val trimmedName = name.trim()
+        val trimmedNewId = newUserId?.trim()?.uppercase()
         if (trimmedName.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Employee name cannot be blank.") }
             return
@@ -631,6 +636,7 @@ class AdminViewModel @Inject constructor(
             _uiState.update { it.copy(isActionLoading = true, errorMessage = null) }
             try {
                 val request = UpdateUserRequestDto(
+                    userId = trimmedNewId?.takeIf { it.isNotBlank() && it != userId },
                     name = trimmedName,
                     role = role,
                     siteCode = siteCode,

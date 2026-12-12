@@ -109,6 +109,16 @@ export class AttendanceController {
     return this.attendanceService.getMonthlyAttendance(user.userId, month);
   }
 
+  @Get('shifts/today')
+  @ApiOperation({ summary: "Get today's active shifts for a site with required, filled, and remaining counts" })
+  @ApiQuery({ name: 'site_code', required: true, example: 'DEFAULT_OFFICE' })
+  async getTodaySiteShifts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('site_code') siteCode: string,
+  ) {
+    return this.attendanceService.getTodaySiteShifts(user, siteCode);
+  }
+
   @Get('proxy/roster')
   @UseGuards(PermissionsGuard)
   @RequirePermissions('attendance.mark_others')

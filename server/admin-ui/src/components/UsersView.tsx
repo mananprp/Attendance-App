@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, getStoredUser } from '../api';
 import { AdminUser, AdminSite, AuthSession, RoleDto } from '../types';
-import { UserPlus, Shield, User, MapPin, RefreshCw, X, Key, Trash2, CheckCircle, AlertCircle, Camera, UserCheck, Edit2 } from 'lucide-react';
+import { UserPlus, Shield, User, MapPin, RefreshCw, X, Key, Trash2, CheckCircle, AlertCircle, Camera, UserCheck, Edit2, Search, ChevronDown } from 'lucide-react';
 
 interface UsersViewProps {
   sites: AdminSite[];
@@ -36,6 +36,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
 
   // Full Edit User Modal State
   const [editingFullUser, setEditingFullUser] = useState<AdminUser | null>(null);
+  const [editUserId, setEditUserId] = useState('');
   const [editUserName, setEditUserName] = useState('');
   const [editUserRole, setEditUserRole] = useState<string>('EMPLOYEE');
   const [editUserSiteCodes, setEditUserSiteCodes] = useState<string[]>([]);
@@ -62,6 +63,17 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
   const [resettingPhoto, setResettingPhoto] = useState(false);
   const [resetPhotoSuccess, setResetPhotoSuccess] = useState<string | null>(null);
   const [resetPhotoError, setResetPhotoError] = useState<string | null>(null);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterRole, setFilterRole] = useState('ALL');
+  const [filterSite, setFilterSite] = useState('ALL');
+  const [activeMenuUserId, setActiveMenuUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleWindowClick = () => setActiveMenuUserId(null);
+    window.addEventListener('click', handleWindowClick);
+    return () => window.removeEventListener('click', handleWindowClick);
+  }, []);
 
   const loadUsers = async () => {
     try {
@@ -98,7 +110,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
   const assignableRoles = (
     roles.length > 0
       ? roles.map((r) => r.name)
-      : ['EMPLOYEE', 'SUPERVISOR', 'ADMIN']
+      : ['EMPLOYEE', 'SUPERVISOR', 'ADMIN', 'SUPER_ADMIN']
   ).filter((roleName) => {
     if (roleName === 'SUPER_ADMIN' && !isSuperAdmin) return false;
     if (isSupervisor && roleName === 'ADMIN') return false;
@@ -224,6 +236,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
       return;
     }
     setEditingFullUser(user);
+    setEditUserId(user.user_id);
     setEditUserName(user.name);
     setEditUserRole(user.role);
     const existing = user.assigned_sites?.map((s) => s.site_code) || [user.site_code];
@@ -243,7 +256,12 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
     }
     try {
       setSavingFullUser(true);
+      const trimmedUserId = editUserId.trim().toUpperCase();
+      const canRename = currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN';
       await api.updateUser(editingFullUser.user_id, {
+        ...(canRename && trimmedUserId && trimmedUserId !== editingFullUser.user_id
+          ? { user_id: trimmedUserId }
+          : {}),
         name: editUserName.trim(),
         role: editUserRole,
         site_code: editUserSiteCodes[0],
@@ -332,6 +350,57 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
           </div>
         )}
 
+        {/* Search & Filters */}
+        <div style={{ padding: '12px 24px', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
+          <div style={{ position: 'relative', minWidth: 260, flex: 1 }}>
+            <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+            <input
+              type="text"
+              className="input"
+              style={{ paddingLeft: 32, width: '100%' }}
+              placeholder="Search by ID or name..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <select
+              className="input"
+              style={{ width: 140 }}
+              value={filterRole}
+              onChange={(e) => setFilterRole(e.target.value)}
+            >
+              <option value="ALL">All Roles</option>
+              {assignableRoles.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+
+            <select
+              className="input"
+              style={{ width: 160 }}
+              value={filterSite}
+              onChange={(e) => setFilterSite(e.target.value)}
+            >
+              <option value="ALL">All Sites</option>
+              {sites.map((s) => (
+                <option key={s.office_id} value={s.office_id}>{s.name}</option>
+              ))}
+            </select>
+
+            {(searchTerm || filterRole !== 'ALL' || filterSite !== 'ALL') && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => { setSearchTerm(''); setFilterRole('ALL'); setFilterSite('ALL'); }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="table-responsive">
           <table className="data-table">
             <thead>
@@ -346,7 +415,25 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => (
+              {users
+                .filter((u) => {
+                  if (searchTerm.trim()) {
+                    const q = searchTerm.trim().toLowerCase();
+                    const matchId = u.user_id.toLowerCase().includes(q);
+                    const matchName = u.name.toLowerCase().includes(q);
+                    if (!matchId && !matchName) return false;
+                  }
+                  if (filterRole !== 'ALL' && u.role !== filterRole) {
+                    return false;
+                  }
+                  if (filterSite !== 'ALL') {
+                    const matchPrimary = u.site_code === filterSite;
+                    const matchAssigned = u.assigned_sites?.some((s) => s.site_code === filterSite);
+                    if (!matchPrimary && !matchAssigned) return false;
+                  }
+                  return true;
+                })
+                .map((u) => (
                 <tr key={u.user_id}>
                   <td>
                     <span style={{ fontWeight: 700, fontFamily: 'monospace' }}>{u.user_id}</span>
@@ -389,92 +476,114 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
                     <span style={{ fontSize: '0.8rem', color: 'var(--success)', fontWeight: 600 }}>Active</span>
                   </td>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: '0.8rem', color: u.photo_change_used ? 'var(--text-secondary)' : 'var(--primary)', fontWeight: 500 }}>
-                        {u.photo_change_used ? 'Enrolled (v2 used)' : 'Enrolled'}
-                      </span>
-                      <button
-                        onClick={() => handleOpenResetPhotoModal(u)}
-                        className="btn btn-secondary btn-sm"
-                        style={{ padding: '2px 8px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                        title="Reset employee profile photo count to allow re-enrolment"
-                      >
-                        <Camera size={11} /> Reset
-                      </button>
-                    </div>
+                    <span style={{ fontSize: '0.8rem', color: u.photo_change_used ? 'var(--text-secondary)' : 'var(--primary)', fontWeight: 500 }}>
+                      {u.photo_change_used ? 'Enrolled (v2 used)' : 'Enrolled'}
+                    </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>
-                    <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      {u.role === 'ADMIN' && isSupervisor ? (
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '4px 8px' }}>
-                          Protected Admin
-                        </span>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => handleOpenEditFullUser(u)}
-                            className="btn btn-secondary btn-sm"
-                            title="Edit employee name, role, and assigned sites"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  <td style={{ textAlign: 'right', position: 'relative' }}>
+                    {u.role === 'ADMIN' && isSupervisor ? (
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '4px 8px' }}>
+                        Protected Admin
+                      </span>
+                    ) : (
+                      <div style={{ position: 'relative', display: 'inline-block' }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveMenuUserId(activeMenuUserId === u.user_id ? null : u.user_id);
+                          }}
+                          className="btn btn-secondary btn-sm"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        >
+                          Actions <ChevronDown size={14} />
+                        </button>
+                        {activeMenuUserId === u.user_id && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              position: 'absolute',
+                              right: 0,
+                              top: '100%',
+                              marginTop: 4,
+                              zIndex: 100,
+                              background: '#fff',
+                              border: '1px solid var(--border)',
+                              boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
+                              borderRadius: 8,
+                              minWidth: 170,
+                              padding: '6px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2,
+                              textAlign: 'left'
+                            }}
                           >
-                            <Edit2 size={13} /> Edit
-                          </button>
-                          <button
-                            onClick={() => handleOpenSiteModal(u)}
-                            className="btn btn-secondary btn-sm"
-                            title="Reassign to another office site"
-                          >
-                            Change Site
-                          </button>
-                          <button
-                            onClick={() => handleOpenRoleModal(u)}
-                            className="btn btn-secondary btn-sm"
-                            title="Change user access role (Supervisor, Employee)"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <Shield size={13} /> Change Role
-                          </button>
-                          {!isSupervisor && (
                             <button
-                              onClick={() => handleOpenResetPasswordModal(u)}
-                              className="btn btn-secondary btn-sm"
-                              title="Reset employee password"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              type="button"
+                              onClick={() => { setActiveMenuUserId(null); handleOpenEditFullUser(u); }}
+                              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', fontSize: '0.84rem', border: 'none', background: 'none', cursor: 'pointer', borderRadius: 4, width: '100%', textAlign: 'left' }}
                             >
-                              <Key size={13} /> Password
+                              <Edit2 size={14} /> Edit User
                             </button>
-                          )}
-                          <button
-                            onClick={() => handleOpenResetPhotoModal(u)}
-                            className="btn btn-secondary btn-sm"
-                            title="Reset employee profile photo count"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <Camera size={13} /> Reset Photo
-                          </button>
-                          {!isSupervisor && (
                             <button
-                              onClick={() => handleOpenDeleteModal(u)}
-                              disabled={currentUser?.userId === u.user_id}
-                              className="btn btn-sm"
-                              style={{
-                                background: 'rgba(239, 68, 68, 0.1)',
-                                color: '#ef4444',
-                                border: '1px solid rgba(239, 68, 68, 0.2)',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                cursor: currentUser?.userId === u.user_id ? 'not-allowed' : 'pointer',
-                                opacity: currentUser?.userId === u.user_id ? 0.5 : 1,
-                              }}
-                              title={currentUser?.userId === u.user_id ? 'Cannot delete own account' : 'Delete user account'}
+                              type="button"
+                              onClick={() => { setActiveMenuUserId(null); handleOpenSiteModal(u); }}
+                              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', fontSize: '0.84rem', border: 'none', background: 'none', cursor: 'pointer', borderRadius: 4, width: '100%', textAlign: 'left' }}
                             >
-                              <Trash2 size={13} /> Delete
+                              <MapPin size={14} /> Change Site
                             </button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                            <button
+                              type="button"
+                              onClick={() => { setActiveMenuUserId(null); handleOpenRoleModal(u); }}
+                              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', fontSize: '0.84rem', border: 'none', background: 'none', cursor: 'pointer', borderRadius: 4, width: '100%', textAlign: 'left' }}
+                            >
+                              <Shield size={14} /> Change Role
+                            </button>
+                            {!isSupervisor && (
+                              <button
+                                type="button"
+                                onClick={() => { setActiveMenuUserId(null); handleOpenResetPasswordModal(u); }}
+                                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', fontSize: '0.84rem', border: 'none', background: 'none', cursor: 'pointer', borderRadius: 4, width: '100%', textAlign: 'left' }}
+                              >
+                                <Key size={14} /> Reset Password
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => { setActiveMenuUserId(null); handleOpenResetPhotoModal(u); }}
+                              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', fontSize: '0.84rem', border: 'none', background: 'none', cursor: 'pointer', borderRadius: 4, width: '100%', textAlign: 'left' }}
+                            >
+                              <Camera size={14} /> Reset Photo
+                            </button>
+                            {!isSupervisor && (
+                              <button
+                                type="button"
+                                disabled={currentUser?.userId === u.user_id}
+                                onClick={() => { setActiveMenuUserId(null); handleOpenDeleteModal(u); }}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  padding: '8px 10px',
+                                  fontSize: '0.84rem',
+                                  border: 'none',
+                                  background: 'none',
+                                  cursor: currentUser?.userId === u.user_id ? 'not-allowed' : 'pointer',
+                                  color: '#ef4444',
+                                  borderRadius: 4,
+                                  width: '100%',
+                                  textAlign: 'left',
+                                  opacity: currentUser?.userId === u.user_id ? 0.5 : 1
+                                }}
+                              >
+                                <Trash2 size={14} /> Delete User
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1019,7 +1128,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Edit Employee Details</h3>
                 <span style={{ fontSize: '0.78rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-                  ID: {editingFullUser.user_id} (Locked)
+                  ID: {editingFullUser.user_id}{(currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN') ? '' : ' (Locked)'}
                 </span>
               </div>
               <button
@@ -1031,6 +1140,19 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
             </div>
             <form onSubmit={handleSaveFullUser}>
               <div className="modal-body">
+                {(currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN') && (
+                  <div className="filter-group">
+                    <label className="filter-label">Employee ID</label>
+                    <input
+                      type="text"
+                      className="input"
+                      value={editUserId}
+                      onChange={(e) => setEditUserId(e.target.value.toUpperCase())}
+                      required
+                      style={{ fontFamily: 'monospace' }}
+                    />
+                  </div>
+                )}
                 <div className="filter-group">
                   <label className="filter-label">Full Name</label>
                   <input

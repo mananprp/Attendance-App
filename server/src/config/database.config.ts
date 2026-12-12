@@ -16,6 +16,10 @@ import {
   AppSettingEntity,
   EvidenceAccessLogEntity,
   SiteDailySnapshotEntity,
+  SiteShiftEntity,
+  ShiftManpowerEntity,
+  SiteSupervisorEntity,
+  PunchRejectionEntity,
 } from '../database/entities';
 
 export const getDatabaseConfig = (): TypeOrmModuleOptions => {
@@ -38,6 +42,10 @@ export const getDatabaseConfig = (): TypeOrmModuleOptions => {
     AppSettingEntity,
     EvidenceAccessLogEntity,
     SiteDailySnapshotEntity,
+    SiteShiftEntity,
+    ShiftManpowerEntity,
+    SiteSupervisorEntity,
+    PunchRejectionEntity,
   ];
 
   if (dbType === 'sqlite') {
@@ -74,7 +82,10 @@ export const getDatabaseConfig = (): TypeOrmModuleOptions => {
     password: process.env.DB_PASSWORD || 'YourStrongPassword123!',
     database: process.env.DB_DATABASE || 'attendance_prod',
     entities,
-    synchronize: process.env.DB_SYNCHRONIZE !== 'false',
+    synchronize:
+      process.env.NODE_ENV === 'production'
+        ? process.env.DB_SYNCHRONIZE === 'true'
+        : process.env.DB_SYNCHRONIZE !== 'false',
     logging: process.env.DB_LOGGING === 'true' || false,
     options: {
       encrypt: process.env.DB_ENCRYPT === 'true' || false,

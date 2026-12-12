@@ -43,6 +43,7 @@ fun DayDetailBottomSheet(
             status = detailState.status,
             timeUnverified = detailState.timeUnverified,
             syncStatus = detailState.syncStatus,
+            shiftName = detailState.shiftName,
             onCloseClick = onDismissRequest
         )
     }

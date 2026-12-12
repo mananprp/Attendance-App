@@ -80,9 +80,10 @@ class ThemeTokensTest {
     @Test
     fun `verify SyncStatus mapping availability`() {
         val syncStatuses = SyncStatus.values()
-        assertEquals(3, syncStatuses.size)
+        assertEquals(4, syncStatuses.size)
         assertTrue(syncStatuses.contains(SyncStatus.PENDING))
         assertTrue(syncStatuses.contains(SyncStatus.SYNCED))
         assertTrue(syncStatuses.contains(SyncStatus.FAILED))
+        assertTrue(syncStatuses.contains(SyncStatus.REJECTED))
     }
 }

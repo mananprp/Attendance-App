@@ -18,10 +18,10 @@ export class ManpowerDailyQueryDto {
   @IsString()
   shift?: string;
 
-  @ApiPropertyOptional({ example: 'json', enum: ['json', 'csv'] })
+  @ApiPropertyOptional({ example: 'json', enum: ['json', 'csv', 'xlsx'] })
   @IsOptional()
-  @IsIn(['json', 'csv'])
-  format?: 'json' | 'csv';
+  @IsIn(['json', 'csv', 'xlsx'])
+  format?: 'json' | 'csv' | 'xlsx';
 }
 
 export class ManpowerRangeQueryDto {
@@ -47,10 +47,10 @@ export class ManpowerRangeQueryDto {
   @IsString()
   site_codes?: string;
 
-  @ApiPropertyOptional({ example: 'json', enum: ['json', 'csv'] })
+  @ApiPropertyOptional({ example: 'json', enum: ['json', 'csv', 'xlsx'] })
   @IsOptional()
-  @IsIn(['json', 'csv'])
-  format?: 'json' | 'csv';
+  @IsIn(['json', 'csv', 'xlsx'])
+  format?: 'json' | 'csv' | 'xlsx';
 }
 
 export class ManpowerEmployeesQueryDto extends ManpowerRangeQueryDto {

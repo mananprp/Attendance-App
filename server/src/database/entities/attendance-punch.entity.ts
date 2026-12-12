@@ -48,10 +48,19 @@ export class AttendancePunchEntity {
   @Column({
     name: 'shift_type',
     type: 'varchar',
-    length: 16,
+    length: 64,
     default: 'GENERAL',
   })
   shiftType: string;
+
+  @Column({ name: 'shift_id', type: 'int', nullable: true })
+  shiftId: number | null;
+
+  @Column({ name: 'shift_name', type: 'varchar', length: 64, nullable: true })
+  shiftName: string | null;
+
+  @Column({ name: 'shift_date', type: 'varchar', length: 10, nullable: true })
+  shiftDate: string | null;
 
   @Column({ name: 'user_id', type: 'varchar', length: 64 })
   userId: string;
@@ -213,6 +222,15 @@ export class AttendancePunchEntity {
     },
   })
   markerDistanceM: number | null;
+
+  @Column({ name: 'deleted_at', type: 'datetime', nullable: true })
+  deletedAt: Date | null;
+
+  @Column({ name: 'deleted_by', type: 'varchar', length: 64, nullable: true })
+  deletedBy: string | null;
+
+  @Column({ name: 'delete_reason', type: 'varchar', length: 256, nullable: true })
+  deleteReason: string | null;
 
   @CreateDateColumn({ name: 'received_at' })
   receivedAt: Date;

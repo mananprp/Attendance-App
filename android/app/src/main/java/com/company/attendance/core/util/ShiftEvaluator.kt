@@ -1,68 +1,192 @@
 package com.company.attendance.core.util
 
 import com.company.attendance.core.model.ShiftType
+import com.company.attendance.core.model.SiteShiftConfig
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+
+data class MatchedSiteShift(
+    val shift: SiteShiftConfig,
+    val shiftDate: LocalDate,
+    val startEpochMs: Long,
+    val endEpochMs: Long,
+    val checkoutEndEpochMs: Long
+)
 
 /**
- * Utility for evaluating shift windows, cutoffs, and work date assignments
- * based on enterprise shift specifications:
- * - General Shift: 09:00 to 18:00 (cutoff at 03:00 AM next day)
- * - Evening Shift: 14:00 to 23:00 (cutoff at 06:00 AM next day)
- * - Night Shift:   21:00 to 06:00 (+1 day) (cutoff at 12:00 PM noon next day)
+ * Evaluates shift windows, shift dates, and checkout grace cutoffs using
+ * server-configured site shifts (cached in AppConfig).
+ * Falls back to legacy ShiftType only for historical records or sites with no shifts.
  */
 object ShiftEvaluator {
+    private val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
 
-    /**
-     * Determines the assigned ShiftType and work date based on the local timestamp of Punch In.
-     */
+    fun isUnbounded(shift: SiteShiftConfig): Boolean {
+        return shift.name.trim().equals("Additional", ignoreCase = true) ||
+            (shift.startTime == "00:00" && shift.endTime == "23:59")
+    }
+
+    fun resolveShiftForDate(
+        shift: SiteShiftConfig,
+        punchTimeUtcMillis: Long
+    ): MatchedSiteShift {
+        val istDate = Instant.ofEpochMilli(punchTimeUtcMillis).atZone(IST_ZONE).toLocalDate()
+        if (isUnbounded(shift)) {
+            val startMs = istDate.atTime(LocalTime.MIN).atZone(IST_ZONE).toInstant().toEpochMilli()
+            val endMs = istDate.atTime(LocalTime.of(23, 59)).atZone(IST_ZONE).toInstant().toEpochMilli()
+            val checkoutEndMs = endMs + shift.checkoutGraceMinutes * 60_000L
+            return MatchedSiteShift(
+                shift = shift,
+                shiftDate = istDate,
+                startEpochMs = startMs,
+                endEpochMs = endMs,
+                checkoutEndEpochMs = checkoutEndMs
+            )
+        }
+
+        val startLocalTime = runCatching { LocalTime.parse(shift.startTime) }.getOrNull() ?: LocalTime.of(9, 0)
+        val endLocalTime = runCatching { LocalTime.parse(shift.endTime) }.getOrNull() ?: LocalTime.of(18, 0)
+        val candidateDates = listOf(istDate.minusDays(1), istDate, istDate.plusDays(1))
+
+        val inSpan = mutableListOf<Pair<Long, MatchedSiteShift>>()
+        val all = mutableListOf<Pair<Long, MatchedSiteShift>>()
+
+        for (shiftDate in candidateDates) {
+            val startDt = shiftDate.atTime(startLocalTime)
+            val endDate = if (shift.crossesMidnight) shiftDate.plusDays(1) else shiftDate
+            val endDt = endDate.atTime(endLocalTime)
+
+            val startMs = startDt.atZone(IST_ZONE).toInstant().toEpochMilli()
+            val endMs = endDt.atZone(IST_ZONE).toInstant().toEpochMilli()
+            val entryStartMs = startMs - shift.earlyEntryMinutes * 60_000L
+            val checkoutEndMs = endMs + shift.checkoutGraceMinutes * 60_000L
+
+            val matched = MatchedSiteShift(
+                shift = shift,
+                shiftDate = shiftDate,
+                startEpochMs = startMs,
+                endEpochMs = endMs,
+                checkoutEndEpochMs = checkoutEndMs
+            )
+            val dist = kotlin.math.abs(punchTimeUtcMillis - startMs)
+            all.add(dist to matched)
+            if (punchTimeUtcMillis in entryStartMs..checkoutEndMs) {
+                inSpan.add(dist to matched)
+            }
+        }
+
+        val pool = if (inSpan.isNotEmpty()) inSpan else all
+        return pool.minByOrNull { it.first }!!.second
+    }
+
+    fun allSiteShifts(
+        shifts: List<SiteShiftConfig>,
+        siteCode: String?,
+        punchTimeUtcMillis: Long
+    ): List<MatchedSiteShift> {
+        val siteShifts = if (!siteCode.isNullOrBlank()) {
+            shifts.filter { it.siteCode.equals(siteCode, ignoreCase = true) }
+        } else {
+            shifts
+        }
+        if (siteShifts.isEmpty()) return emptyList()
+
+        val windowMatchedIds = findMatchingShifts(siteShifts, siteCode, punchTimeUtcMillis)
+            .map { it.shift.shiftId }
+            .toSet()
+
+        return siteShifts
+            .map { resolveShiftForDate(it, punchTimeUtcMillis) }
+            .sortedWith(
+                compareByDescending<MatchedSiteShift> { it.shift.shiftId in windowMatchedIds }
+                    .thenBy { kotlin.math.abs(punchTimeUtcMillis - it.startEpochMs) }
+                    .thenBy { it.shift.shiftId }
+            )
+    }
+
+    fun findMatchingShifts(
+        shifts: List<SiteShiftConfig>,
+        siteCode: String?,
+        punchTimeUtcMillis: Long
+    ): List<MatchedSiteShift> {
+        val siteShifts = if (!siteCode.isNullOrBlank()) {
+            shifts.filter { it.siteCode.equals(siteCode, ignoreCase = true) }
+        } else {
+            shifts
+        }
+        if (siteShifts.isEmpty()) return emptyList()
+
+        val istDate = Instant.ofEpochMilli(punchTimeUtcMillis).atZone(IST_ZONE).toLocalDate()
+        val candidateDates = listOf(istDate.minusDays(1), istDate, istDate.plusDays(1))
+        val matches = mutableListOf<Pair<Long, MatchedSiteShift>>()
+
+        for (shift in siteShifts) {
+            if (isUnbounded(shift)) continue
+            val startLocalTime = runCatching { LocalTime.parse(shift.startTime) }.getOrNull() ?: continue
+            val endLocalTime = runCatching { LocalTime.parse(shift.endTime) }.getOrNull() ?: continue
+
+            for (shiftDate in candidateDates) {
+                val startDt = shiftDate.atTime(startLocalTime)
+                val endDate = if (shift.crossesMidnight) shiftDate.plusDays(1) else shiftDate
+                val endDt = endDate.atTime(endLocalTime)
+
+                val startMs = startDt.atZone(IST_ZONE).toInstant().toEpochMilli()
+                val endMs = endDt.atZone(IST_ZONE).toInstant().toEpochMilli()
+                val entryStartMs = startMs - shift.earlyEntryMinutes * 60_000L
+                val entryEndMs = startMs + shift.lateEntryMinutes * 60_000L
+                val checkoutEndMs = endMs + shift.checkoutGraceMinutes * 60_000L
+
+                if (punchTimeUtcMillis in entryStartMs..entryEndMs) {
+                    val dist = kotlin.math.abs(punchTimeUtcMillis - startMs)
+                    matches.add(
+                        dist to MatchedSiteShift(
+                            shift = shift,
+                            shiftDate = shiftDate,
+                            startEpochMs = startMs,
+                            endEpochMs = endMs,
+                            checkoutEndEpochMs = checkoutEndMs
+                        )
+                    )
+                }
+            }
+        }
+
+        return matches.sortedBy { it.first }.map { it.second }
+    }
+
+    fun isDynamicSessionExpired(
+        shift: SiteShiftConfig,
+        workDate: LocalDate,
+        nowUtcMillis: Long
+    ): Boolean {
+        val endLocalTime = runCatching { LocalTime.parse(shift.endTime) }.getOrNull() ?: return false
+        val endDate = if (shift.crossesMidnight) workDate.plusDays(1) else workDate
+        val endMs = endDate.atTime(endLocalTime).atZone(IST_ZONE).toInstant().toEpochMilli()
+        val checkoutEndMs = endMs + shift.checkoutGraceMinutes * 60_000L
+        return nowUtcMillis > checkoutEndMs
+    }
+
     fun determineShift(dateTime: LocalDateTime): Pair<ShiftType, LocalDate> {
         val hour = dateTime.hour
         return when {
-            hour in 6..12 -> {
-                // 06:00 AM - 12:59 PM: General Day Shift
-                Pair(ShiftType.GENERAL, dateTime.toLocalDate())
-            }
-            hour in 13..18 -> {
-                // 01:00 PM - 06:59 PM: Evening Shift
-                Pair(ShiftType.EVENING, dateTime.toLocalDate())
-            }
-            hour >= 19 -> {
-                // 07:00 PM - 11:59 PM: Night Shift starting today
-                Pair(ShiftType.NIGHT, dateTime.toLocalDate())
-            }
-            else -> {
-                // 00:00 AM - 05:59 AM: Post-midnight portion of previous night's shift
-                Pair(ShiftType.NIGHT, dateTime.toLocalDate().minusDays(1))
-            }
+            hour in 6..12 -> Pair(ShiftType.GENERAL, dateTime.toLocalDate())
+            hour in 13..18 -> Pair(ShiftType.EVENING, dateTime.toLocalDate())
+            hour >= 19 -> Pair(ShiftType.NIGHT, dateTime.toLocalDate())
+            else -> Pair(ShiftType.NIGHT, dateTime.toLocalDate().minusDays(1))
         }
     }
 
-    /**
-     * Calculates the exact rollover / cutoff deadline for a given shift and work date.
-     * If the employee hasn't punched out by this deadline, the session is finalized as MISSED_PUNCH.
-     */
     fun getCutoffDateTime(shiftType: ShiftType, workDate: LocalDate): LocalDateTime {
         return when (shiftType) {
-            ShiftType.GENERAL -> {
-                // 03:00 AM the following morning
-                workDate.plusDays(1).atTime(LocalTime.of(3, 0, 0))
-            }
-            ShiftType.EVENING -> {
-                // 06:00 AM the following morning
-                workDate.plusDays(1).atTime(LocalTime.of(6, 0, 0))
-            }
-            ShiftType.NIGHT -> {
-                // 12:00 PM (noon) the following day
-                workDate.plusDays(1).atTime(LocalTime.of(12, 0, 0))
-            }
+            ShiftType.GENERAL -> workDate.plusDays(1).atTime(LocalTime.of(3, 0, 0))
+            ShiftType.EVENING -> workDate.plusDays(1).atTime(LocalTime.of(6, 0, 0))
+            ShiftType.NIGHT -> workDate.plusDays(1).atTime(LocalTime.of(12, 0, 0))
         }
     }
 
-    /**
-     * Checks if an open session (punched in but not out) has expired past its shift cutoff.
-     */
     fun isSessionExpired(
         shiftType: ShiftType,
         workDate: LocalDate,
@@ -72,9 +196,6 @@ object ShiftEvaluator {
         return currentDateTime.isAfter(cutoff)
     }
 
-    /**
-     * Returns user-friendly shift description.
-     */
     fun getShiftDisplayName(shiftType: ShiftType): String {
         return when (shiftType) {
             ShiftType.GENERAL -> "General Shift (09:00 - 18:00)"

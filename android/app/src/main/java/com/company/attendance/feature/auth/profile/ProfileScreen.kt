@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -105,6 +106,7 @@ fun ProfileScreen(
     onNavigateToGallery: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToAdminPanel: () -> Unit = {},
+    onNavigateToShiftsManpower: () -> Unit = {},
     onNavigateToProxyMarkAttendance: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
@@ -124,6 +126,7 @@ fun ProfileScreen(
         onSignOutClick = viewModel::signOut,
         onNavigateToGallery = onNavigateToGallery,
         onNavigateToAdminPanel = onNavigateToAdminPanel,
+        onNavigateToShiftsManpower = onNavigateToShiftsManpower,
         onNavigateToProxyMarkAttendance = onNavigateToProxyMarkAttendance,
         onDismissSuccess = viewModel::dismissSuccessMessage,
         modifier = modifier
@@ -140,41 +143,34 @@ fun ProfileScreen(
     }
 
     if (uiState.showUnsyncedLogoutDialog) {
-        androidx.compose.material3.AlertDialog(
+        com.company.attendance.design.components.AppModalDialog(
+            title = "Unsynced Data Detected",
             onDismissRequest = viewModel::dismissUnsyncedDialog,
-            title = {
+            confirmText = "Sync Now",
+            onConfirm = viewModel::retrySyncAndSignOut,
+            dismissText = "Cancel"
+        ) {
+            Text(
+                text = buildString {
+                    if (uiState.unsyncedCount > 0) {
+                        append("You have ${uiState.unsyncedCount} unsynced punch/tracking record(s) on this device. ")
+                    }
+                    if (uiState.rejectedProxyCount > 0) {
+                        append("You also have ${uiState.rejectedProxyCount} rejected supervisor-marked punch(es). ")
+                    }
+                    append("Logging out now will permanently delete local data.")
+                },
+                style = AppTypographyTokens.BodyMedium,
+                color = com.company.attendance.design.theme.AppSecondaryText
+            )
+            uiState.logoutWarningDetails.forEach { detail ->
                 Text(
-                    text = "Unsynced Data Detected",
-                    style = AppTypographyTokens.Title,
-                    color = Color.White
+                    text = "• $detail",
+                    style = AppTypographyTokens.Caption,
+                    color = com.company.attendance.design.theme.AppError
                 )
-            },
-            text = {
-                Text(
-                    text = "You have ${uiState.unsyncedCount} unsynced punch/tracking record(s) on this device. Logging out now will permanently delete them. Please connect to the internet and tap 'Sync Now'.",
-                    style = AppTypographyTokens.BodyMedium,
-                    color = Color.White.copy(alpha = 0.8f)
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.Button(
-                    onClick = viewModel::retrySyncAndSignOut,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = com.company.attendance.design.theme.AppAccent
-                    )
-                ) {
-                    Text("Sync Now", color = Color.White)
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = viewModel::dismissUnsyncedDialog
-                ) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
-                }
-            },
-            containerColor = Color(0xFF1E293B)
-        )
+            }
+        }
     }
 }
 
@@ -185,6 +181,7 @@ fun ProfileScreenContent(
     onSignOutClick: () -> Unit,
     onNavigateToGallery: () -> Unit,
     onNavigateToAdminPanel: () -> Unit,
+    onNavigateToShiftsManpower: () -> Unit = {},
     onNavigateToProxyMarkAttendance: () -> Unit = {},
     onDismissSuccess: () -> Unit,
     modifier: Modifier = Modifier
@@ -414,7 +411,7 @@ fun ProfileScreenContent(
                         )
                     }
 
-                    if (uiState.canMarkOthers) {
+                    if (uiState.canManageShifts || uiState.canManageManpower) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -423,9 +420,9 @@ fun ProfileScreenContent(
                         )
                         ProfileOptionRow(
                             icon = Icons.Default.Business,
-                            title = "Mark Attendance",
-                            subtitle = "Mark IN/OUT for site employees",
-                            onClick = onNavigateToProxyMarkAttendance
+                            title = "Shifts & Manpower",
+                            subtitle = "Create/edit shifts & update daily required manpower",
+                            onClick = onNavigateToShiftsManpower
                         )
                     }
                 }
@@ -553,6 +550,8 @@ private fun PhotoReplacementDialog(
 
     var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
     var isCapturing by remember { mutableStateOf(false) }
+    var useBackCamera by remember { mutableStateOf(false) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
 
     Dialog(
         onDismissRequest = onClose,
@@ -564,45 +563,56 @@ private fun PhotoReplacementDialog(
                 .background(Color.Black)
         ) {
             if (uiState.capturedNewBitmap == null || uiState.faceValidationError != null) {
-                // Live camera preview
-                AndroidView(
-                    factory = { ctx ->
-                        val previewView = PreviewView(ctx)
-                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                LaunchedEffect(useBackCamera, previewViewRef) {
+                    val pv = previewViewRef ?: return@LaunchedEffect
+                    val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                    cameraProviderFuture.addListener({
+                        val cameraProvider = cameraProviderFuture.get()
+                        val preview = Preview.Builder().build().also {
+                            it.setSurfaceProvider(pv.surfaceProvider)
+                        }
+                        val capture = ImageCapture.Builder()
+                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                            .build()
+                        imageCapture = capture
 
-                        cameraProviderFuture.addListener({
-                            val cameraProvider = cameraProviderFuture.get()
+                        val primarySelector = if (useBackCamera) {
+                            CameraSelector.DEFAULT_BACK_CAMERA
+                        } else {
+                            CameraSelector.DEFAULT_FRONT_CAMERA
+                        }
+                        val fallbackSelector = if (useBackCamera) {
+                            CameraSelector.DEFAULT_FRONT_CAMERA
+                        } else {
+                            CameraSelector.DEFAULT_BACK_CAMERA
+                        }
 
-                            val preview = Preview.Builder().build().also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
-
-                            val capture = ImageCapture.Builder()
-                                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                                .build()
-                            imageCapture = capture
-
+                        try {
+                            cameraProvider.unbindAll()
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                primarySelector,
+                                preview,
+                                capture
+                            )
+                        } catch (_: Exception) {
                             try {
                                 cameraProvider.unbindAll()
                                 cameraProvider.bindToLifecycle(
                                     lifecycleOwner,
-                                    CameraSelector.DEFAULT_FRONT_CAMERA,
+                                    fallbackSelector,
                                     preview,
                                     capture
                                 )
-                            } catch (e: Exception) {
-                                try {
-                                    cameraProvider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        CameraSelector.DEFAULT_BACK_CAMERA,
-                                        preview,
-                                        capture
-                                    )
-                                } catch (_: Exception) {}
-                            }
-                        }, ContextCompat.getMainExecutor(ctx))
+                            } catch (_: Exception) {}
+                        }
+                    }, ContextCompat.getMainExecutor(context))
+                }
 
-                        previewView
+                // Live camera preview
+                AndroidView(
+                    factory = { ctx ->
+                        PreviewView(ctx).also { previewViewRef = it }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -612,6 +622,21 @@ private fun PhotoReplacementDialog(
                     instruction = "Position your face within the oval guide",
                     borderColor = if (uiState.faceValidationError != null) AppError else AppAccent
                 )
+
+                // Flip camera button (front <-> back)
+                IconButton(
+                    onClick = { useBackCamera = !useBackCamera },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = AppDimensions.Spacing32, start = AppDimensions.Spacing16)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cameraswitch,
+                        contentDescription = "Flip camera",
+                        tint = Color.White
+                    )
+                }
 
                 // Close button
                 IconButton(

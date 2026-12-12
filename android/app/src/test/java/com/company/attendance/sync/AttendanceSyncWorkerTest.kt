@@ -187,7 +187,8 @@ class AttendanceSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        coVerify { punchRepository.markPunchSyncFailed("uuid-rejected", 2) }
+        coVerify { punchRepository.markPunchRejected("uuid-rejected", null, "Corrupt payload") }
+        coVerify(exactly = 0) { punchRepository.markPunchSyncFailed(any(), any()) }
         coVerify(exactly = 0) { punchRepository.markPunchesSynced(any()) }
     }
 

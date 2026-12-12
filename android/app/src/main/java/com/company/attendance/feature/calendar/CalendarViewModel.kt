@@ -198,7 +198,10 @@ class CalendarViewModel @Inject constructor(
                                 inTimeUtcEpochMs = dayDto.inTime?.let { parseIsoToEpochMs(it) },
                                 outTimeUtcEpochMs = dayDto.outTime?.let { parseIsoToEpochMs(it) },
                                 status = runCatching { DayStatus.valueOf(dayDto.status) }.getOrDefault(DayStatus.NO_RECORD),
-                                timeUnverified = dayDto.timeUnverified
+                                timeUnverified = dayDto.timeUnverified,
+                                shiftType = runCatching { com.company.attendance.core.model.ShiftType.valueOf(dayDto.shiftType) }
+                                    .getOrDefault(com.company.attendance.core.model.ShiftType.GENERAL),
+                                shiftName = dayDto.shiftType
                             )
                         }
                         punchRepository.upsertDaySummaries(summaries)
@@ -282,7 +285,8 @@ class CalendarViewModel @Inject constructor(
                     outTimeFormatted = outTime,
                     status = status,
                     timeUnverified = timeUnverified,
-                    syncStatus = syncStatus
+                    syncStatus = syncStatus,
+                    shiftName = summary?.shiftName ?: punches.firstOrNull()?.shiftName ?: summary?.shiftType?.name
                 )
                 if (openSheet) {
                     _isDetailSheetVisible.value = true

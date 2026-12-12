@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -395,17 +394,7 @@ fun HomeScreen(
                             )
                         }
 
-                        // Punch In at New Location pill (when Punch In is available)
-                        if (uiState.isPunchInEnabled) {
-                            SecondaryButton(
-                                text = "Punch In at New Location",
-                                onClick = { viewModel.onPunchInNewLocationClicked() },
-                                enabled = !uiState.isCheckingGeofence,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        // Swipe-To-Punch Slider
+                        // Swipe-To-Punch Slider (single unified button; auto-detects OFFICE vs NEW_LOCATION)
                         val swipeLabel = when {
                             uiState.isPunchInEnabled -> "Swipe to Check In"
                             uiState.isPunchOutEnabled && uiState.outTimeFormatted != null -> "Swipe to Update Check Out"
@@ -429,6 +418,15 @@ fun HomeScreen(
                             }
                         )
 
+                        if (uiState.isPunchInEnabled && !uiState.isPunchInBlocked) {
+                            SecondaryButton(
+                                text = "Punch In at New Location",
+                                onClick = { viewModel.onPunchInNewLocationClicked() },
+                                enabled = !uiState.isCheckingGeofence,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
                         // Sync Status Bar
                         SyncStatusBar(
                             pendingCount = uiState.pendingCount,
@@ -445,183 +443,114 @@ fun HomeScreen(
     // Dialogs
     when (val dialog = uiState.geofenceDialogState) {
         is GeofenceDialogState.OutsideRadius -> {
-            AlertDialog(
+            com.company.attendance.design.components.AppModalDialog(
+                title = dialog.dialogTitle,
                 onDismissRequest = { viewModel.dismissGeofenceDialog() },
-                icon = {
+                confirmText = "OK",
+                onConfirm = { viewModel.dismissGeofenceDialog() },
+                dismissText = null
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.WarningAmber,
                         contentDescription = null,
                         tint = AppWarning,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(28.dp)
                     )
-                },
-                title = {
-                    Text(
-                        text = dialog.dialogTitle,
-                        style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
-                    )
-                },
-                text = {
                     Text(
                         text = dialog.formattedMessage,
                         style = AppTypographyTokens.Body,
                         color = AppSecondaryText
                     )
-                },
-                confirmButton = {
-                    PrimaryButton(
-                        text = "OK",
-                        onClick = { viewModel.dismissGeofenceDialog() },
-                        modifier = Modifier.width(100.dp)
-                    )
-                },
-                containerColor = AppSurface
-            )
+                }
+            }
         }
         is GeofenceDialogState.PermissionRequired -> {
-            AlertDialog(
+            com.company.attendance.design.components.AppModalDialog(
+                title = "Permission Required",
                 onDismissRequest = { viewModel.dismissGeofenceDialog() },
-                title = {
-                    Text(
-                        text = "Permission Required",
-                        style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
-                    )
+                confirmText = "Grant Permission",
+                onConfirm = {
+                    viewModel.dismissGeofenceDialog()
+                    val missing = PermissionManager.getMissingPermissions(context)
+                    if (missing.isNotEmpty()) {
+                        permissionLauncher.launch(missing)
+                    }
                 },
-                text = {
-                    Text(
-                        text = dialog.formattedMessage,
-                        style = AppTypographyTokens.Body,
-                        color = AppSecondaryText
-                    )
-                },
-                confirmButton = {
-                    PrimaryButton(
-                        text = "Grant Permission",
-                        onClick = {
-                            viewModel.dismissGeofenceDialog()
-                            val missing = PermissionManager.getMissingPermissions(context)
-                            if (missing.isNotEmpty()) {
-                                permissionLauncher.launch(missing)
-                            }
-                        },
-                        modifier = Modifier.width(160.dp)
-                    )
-                },
-                containerColor = AppSurface
-            )
+                dismissText = null
+            ) {
+                Text(
+                    text = dialog.formattedMessage,
+                    style = AppTypographyTokens.Body,
+                    color = AppSecondaryText
+                )
+            }
         }
         is GeofenceDialogState.LocationServicesDisabled -> {
-            AlertDialog(
+            com.company.attendance.design.components.AppModalDialog(
+                title = "Location Services Disabled",
                 onDismissRequest = { viewModel.dismissGeofenceDialog() },
-                title = {
-                    Text(
-                        text = "Location Services Disabled",
-                        style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
-                    )
-                },
-                text = {
-                    Text(
-                        text = dialog.formattedMessage,
-                        style = AppTypographyTokens.Body,
-                        color = AppSecondaryText
-                    )
-                },
-                confirmButton = {
-                    PrimaryButton(
-                        text = "OK",
-                        onClick = { viewModel.dismissGeofenceDialog() },
-                        modifier = Modifier.width(100.dp)
-                    )
-                },
-                containerColor = AppSurface
-            )
+                confirmText = "OK",
+                onConfirm = { viewModel.dismissGeofenceDialog() },
+                dismissText = null
+            ) {
+                Text(
+                    text = dialog.formattedMessage,
+                    style = AppTypographyTokens.Body,
+                    color = AppSecondaryText
+                )
+            }
         }
         is GeofenceDialogState.MockLocationDetected -> {
-            AlertDialog(
+            com.company.attendance.design.components.AppModalDialog(
+                title = "Mock Location Detected",
                 onDismissRequest = { viewModel.dismissGeofenceDialog() },
-                title = {
-                    Text(
-                        text = "Mock Location Detected",
-                        style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
-                    )
-                },
-                text = {
-                    Text(
-                        text = dialog.formattedMessage,
-                        style = AppTypographyTokens.Body,
-                        color = AppSecondaryText
-                    )
-                },
-                confirmButton = {
-                    PrimaryButton(
-                        text = "OK",
-                        onClick = { viewModel.dismissGeofenceDialog() },
-                        modifier = Modifier.width(100.dp)
-                    )
-                },
-                containerColor = AppSurface
-            )
+                confirmText = "OK",
+                onConfirm = { viewModel.dismissGeofenceDialog() },
+                dismissText = null
+            ) {
+                Text(
+                    text = dialog.formattedMessage,
+                    style = AppTypographyTokens.Body,
+                    color = AppSecondaryText
+                )
+            }
         }
         is GeofenceDialogState.LocationUnavailable -> {
-            AlertDialog(
+            com.company.attendance.design.components.AppModalDialog(
+                title = "Location Unavailable",
                 onDismissRequest = { viewModel.dismissGeofenceDialog() },
-                title = {
-                    Text(
-                        text = "Location Unavailable",
-                        style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
-                    )
-                },
-                text = {
-                    Text(
-                        text = dialog.formattedMessage,
-                        style = AppTypographyTokens.Body,
-                        color = AppSecondaryText
-                    )
-                },
-                confirmButton = {
-                    PrimaryButton(
-                        text = "OK",
-                        onClick = { viewModel.dismissGeofenceDialog() },
-                        modifier = Modifier.width(100.dp)
-                    )
-                },
-                containerColor = AppSurface
-            )
+                confirmText = "OK",
+                onConfirm = { viewModel.dismissGeofenceDialog() },
+                dismissText = null
+            ) {
+                Text(
+                    text = dialog.formattedMessage,
+                    style = AppTypographyTokens.Body,
+                    color = AppSecondaryText
+                )
+            }
         }
         is GeofenceDialogState.PhotoResetRequired -> {
-            AlertDialog(
+            com.company.attendance.design.components.AppModalDialog(
+                title = "Profile Photo Reset",
                 onDismissRequest = { viewModel.dismissGeofenceDialog() },
-                title = {
-                    Text(
-                        text = "Profile Photo Reset",
-                        style = AppTypographyTokens.Title,
-                        color = AppPrimaryText
-                    )
+                confirmText = "Enroll Face Now",
+                onConfirm = {
+                    viewModel.dismissGeofenceDialog()
+                    viewModel.onNavigateToEnrollment()
                 },
-                text = {
-                    Text(
-                        text = dialog.formattedMessage,
-                        style = AppTypographyTokens.Body,
-                        color = AppSecondaryText
-                    )
-                },
-                confirmButton = {
-                    PrimaryButton(
-                        text = "Enroll Face Now",
-                        onClick = {
-                            viewModel.dismissGeofenceDialog()
-                            viewModel.onNavigateToEnrollment()
-                        },
-                        modifier = Modifier.width(160.dp)
-                    )
-                },
-                containerColor = AppSurface
-            )
+                dismissText = null
+            ) {
+                Text(
+                    text = dialog.formattedMessage,
+                    style = AppTypographyTokens.Body,
+                    color = AppSecondaryText
+                )
+            }
         }
         null -> {}
     }

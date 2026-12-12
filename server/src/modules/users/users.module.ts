@@ -4,6 +4,7 @@ import { UserEntity } from '../../database/entities/user.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
+import { SiteSupervisorEntity } from '../../database/entities/site-supervisor.entity';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
@@ -14,6 +15,7 @@ import { UsersService } from './users.service';
       UserPhotoEntity,
       UserSiteEntity,
       OfficeConfigEntity,
+      SiteSupervisorEntity,
     ]),
   ],
   controllers: [UsersController],

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AdminTab, AuthSession, hasPermission } from '../types';
 import { clearSession } from '../api';
-import { Building2, Users, Clock, LogOut, Shield, Navigation, ShieldAlert, Settings } from 'lucide-react';
+import { Building2, Users, Clock, LogOut, Shield, Navigation, ShieldAlert, Settings, UserCheck } from 'lucide-react';
 
 interface NavbarProps {
   session: AuthSession;
@@ -20,12 +20,15 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
     hasPermission(session.user, 'attendance.view') ||
     hasPermission(session.user, 'punches.view') ||
     hasPermission(session.user, 'reports.view');
+  const canManpower = hasPermission(session.user, 'manpower.manage');
   const canUsers = hasPermission(session.user, 'users.manage');
   const canSites = hasPermission(session.user, 'sites.manage');
   const canTracking = hasPermission(session.user, 'tracking.view');
   const canAudit = hasPermission(session.user, 'audit.view');
   const canSettings =
-    hasPermission(session.user, 'settings.manage') || hasPermission(session.user, 'roles.manage');
+    hasPermission(session.user, 'settings.manage') ||
+    hasPermission(session.user, 'roles.manage') ||
+    hasPermission(session.user, 'shifts.manage');
 
   return (
     <header className="navbar">
@@ -56,6 +59,15 @@ export const Navbar: React.FC<NavbarProps> = ({ session, activeTab, onSelectTab,
             >
               <Clock size={18} />
               <span>Attendance</span>
+            </button>
+          )}
+          {canManpower && (
+            <button
+              className={`nav-tab ${activeTab === 'manpower' ? 'active' : ''}`}
+              onClick={() => onSelectTab('manpower')}
+            >
+              <UserCheck size={18} />
+              <span>Manpower</span>
             </button>
           )}
           {canUsers && (

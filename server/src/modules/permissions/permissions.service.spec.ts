@@ -63,13 +63,18 @@ describe('PermissionsService', () => {
       id: 1,
       name: 'EMPLOYEE',
       captureEvidence: true,
+      countsTowardsManpower: true,
       permissions: [{ roleId: 1, permission: 'roaming.punch' }],
     });
 
     const first = await service.resolveRoleAccess('EMPLOYEE');
     const second = await service.resolveRoleAccess('EMPLOYEE');
 
-    expect(first).toEqual({ permissions: ['roaming.punch'], captureEvidence: true });
+    expect(first).toEqual({
+      permissions: ['roaming.punch'],
+      captureEvidence: true,
+      countsTowardsManpower: true,
+    });
     expect(second).toEqual(first);
     expect(roleRepo.findOne).toHaveBeenCalledTimes(1);
   });

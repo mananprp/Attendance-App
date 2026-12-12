@@ -77,6 +77,8 @@ class ProfileViewModel @Inject constructor(
         val isAdmin = tokenStorage.isAdmin()
         val isSupervisor = !isAdmin && tokenStorage.hasPermission("users.manage")
         val canMarkOthers = tokenStorage.hasPermission("attendance.mark_others")
+        val canManageShifts = tokenStorage.hasPermission("shifts.manage")
+        val canManageManpower = tokenStorage.hasPermission("manpower.manage")
         val siteCode = session?.siteCode ?: tokenStorage.getSiteCode()
 
         // Check for locally cached profile photo
@@ -92,6 +94,8 @@ class ProfileViewModel @Inject constructor(
                 isAdmin = isAdmin,
                 isSupervisor = isSupervisor,
                 canMarkOthers = canMarkOthers,
+                canManageShifts = canManageShifts,
+                canManageManpower = canManageManpower,
                 siteCode = siteCode,
                 profilePhotoBitmap = localPhoto,
                 isLoadingProfile = true
@@ -112,11 +116,15 @@ class ProfileViewModel @Inject constructor(
                     val refreshedAdmin = tokenStorage.isAdmin()
                     val refreshedSupervisor = !refreshedAdmin && tokenStorage.hasPermission("users.manage")
                     val refreshedCanMarkOthers = tokenStorage.hasPermission("attendance.mark_others")
+                    val refreshedCanShifts = tokenStorage.hasPermission("shifts.manage")
+                    val refreshedCanManpower = tokenStorage.hasPermission("manpower.manage")
                     _uiState.update {
                         it.copy(
                             isAdmin = refreshedAdmin,
                             isSupervisor = refreshedSupervisor,
-                            canMarkOthers = refreshedCanMarkOthers
+                            canMarkOthers = refreshedCanMarkOthers,
+                            canManageShifts = refreshedCanShifts,
+                            canManageManpower = refreshedCanManpower
                         )
                     }
                 }
@@ -328,28 +336,39 @@ class ProfileViewModel @Inject constructor(
                 val evidence = appDatabase.punchEvidenceDao().countPending()
                 punches + tracking + evidence
             }
+            val initialRejected = withContext(ioDispatcher) {
+                runCatching { punchDao.getRejectedProxyPunchesDirect() }.getOrDefault(emptyList())
+            }
 
             if (pendingCount > 0) {
                 // Try automatic sync first
                 runCatching { syncScheduler.triggerSyncNow() }
-                val remainingCount = withContext(ioDispatcher) {
-                    val punches = punchDao.countAllPendingIncludingProxy()
-                    val tracking = trackingDao.getUnsyncedCompletedSessions().size
-                    val evidence = appDatabase.punchEvidenceDao().countPending()
-                    punches + tracking + evidence
-                }
+            }
 
-                if (remainingCount > 0) {
-                    // Block logout and show popup
-                    _uiState.update {
-                        it.copy(
-                            isSigningOut = false,
-                            showUnsyncedLogoutDialog = true,
-                            unsyncedCount = remainingCount
-                        )
-                    }
-                    return@launch
+            val remainingCount = withContext(ioDispatcher) {
+                val punches = punchDao.countAllPendingIncludingProxy()
+                val tracking = trackingDao.getUnsyncedCompletedSessions().size
+                val evidence = appDatabase.punchEvidenceDao().countPending()
+                punches + tracking + evidence
+            }
+            val remainingRejected = withContext(ioDispatcher) {
+                runCatching { punchDao.getRejectedProxyPunchesDirect() }.getOrDefault(initialRejected)
+            }
+
+            if (remainingCount > 0 || remainingRejected.isNotEmpty()) {
+                val details = remainingRejected.take(5).map { p ->
+                    "${p.userId} (${p.type}): ${p.syncError ?: "Rejected"}"
                 }
+                _uiState.update {
+                    it.copy(
+                        isSigningOut = false,
+                        showUnsyncedLogoutDialog = true,
+                        unsyncedCount = remainingCount,
+                        rejectedProxyCount = remainingRejected.size,
+                        logoutWarningDetails = details
+                    )
+                }
+                return@launch
             }
 
             performDeepSignOut()

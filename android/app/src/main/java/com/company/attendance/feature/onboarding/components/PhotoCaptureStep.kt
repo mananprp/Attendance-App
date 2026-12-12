@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
@@ -93,32 +94,48 @@ fun PhotoCaptureStep(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Screen brightness override: sets 100% full brightness during profile photo capture
-    DisposableEffect(Unit) {
-        val activity = context.findActivity()
-        val originalBrightness = activity?.window?.attributes?.screenBrightness
-            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
+    var isCapturing by remember { mutableStateOf(false) }
+    var useBackCamera by remember { mutableStateOf(false) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
 
-        activity?.window?.let { window ->
-            val params = window.attributes
-            params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL // 1.0f
-            window.attributes = params
+    val capturedBitmap = uiState.capturedBitmap
+    val isFaceVerified = uiState.extractedEmbedding != null
+    val isCameraActive = capturedBitmap == null || uiState.faceValidationError != null
+
+    // Screen brightness override: boost only while front live camera preview is active, then restore immediately
+    DisposableEffect(isCameraActive, useBackCamera) {
+        val activity = context.findActivity()
+        val prevBrightness = activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val restoreBrightness = if (prevBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            prevBrightness
+        }
+
+        if (isCameraActive && !useBackCamera) {
+            activity?.window?.let { window ->
+                val params = window.attributes
+                params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL // 1.0f
+                window.attributes = params
+            }
+        } else {
+            activity?.window?.let { window ->
+                val params = window.attributes
+                params.screenBrightness = restoreBrightness
+                window.attributes = params
+            }
         }
 
         onDispose {
             activity?.window?.let { window ->
                 val params = window.attributes
-                params.screenBrightness = originalBrightness
+                params.screenBrightness = restoreBrightness
                 window.attributes = params
             }
         }
     }
-
-    var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
-    var isCapturing by remember { mutableStateOf(false) }
-
-    val capturedBitmap = uiState.capturedBitmap
-    val isFaceVerified = uiState.extractedEmbedding != null
 
     Box(
         modifier = modifier
@@ -126,48 +143,56 @@ fun PhotoCaptureStep(
             .background(Color.Black)
     ) {
         if (capturedBitmap == null || uiState.faceValidationError != null) {
-            // Live Camera Preview View
-            AndroidView(
-                factory = { ctx ->
-                    val previewView = PreviewView(ctx)
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+            LaunchedEffect(useBackCamera, previewViewRef) {
+                val pv = previewViewRef ?: return@LaunchedEffect
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                cameraProviderFuture.addListener({
+                    val cameraProvider = cameraProviderFuture.get()
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(pv.surfaceProvider)
+                    }
+                    val capture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .build()
+                    imageCapture = capture
 
-                    cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
+                    val primarySelector = if (useBackCamera) {
+                        CameraSelector.DEFAULT_BACK_CAMERA
+                    } else {
+                        CameraSelector.DEFAULT_FRONT_CAMERA
+                    }
+                    val fallbackSelector = if (useBackCamera) {
+                        CameraSelector.DEFAULT_FRONT_CAMERA
+                    } else {
+                        CameraSelector.DEFAULT_BACK_CAMERA
+                    }
 
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
-
-                        val capture = ImageCapture.Builder()
-                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                            .build()
-                        imageCapture = capture
-
-                        val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
-
+                    try {
+                        cameraProvider.unbindAll()
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            primarySelector,
+                            preview,
+                            capture
+                        )
+                    } catch (_: Exception) {
                         try {
                             cameraProvider.unbindAll()
                             cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
-                                cameraSelector,
+                                fallbackSelector,
                                 preview,
                                 capture
                             )
-                        } catch (e: Exception) {
-                            // Fallback to back camera if front camera is not available
-                            try {
-                                cameraProvider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    capture
-                                )
-                            } catch (_: Exception) {}
-                        }
-                    }, ContextCompat.getMainExecutor(ctx))
+                        } catch (_: Exception) {}
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            }
 
-                    previewView
+            // Live Camera Preview View
+            AndroidView(
+                factory = { ctx ->
+                    PreviewView(ctx).also { previewViewRef = it }
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -177,6 +202,21 @@ fun PhotoCaptureStep(
                 instruction = "Position your face within the oval guide",
                 borderColor = if (uiState.faceValidationError != null) AppError else AppAccent
             )
+
+            // Flip camera button (front <-> back)
+            IconButton(
+                onClick = { useBackCamera = !useBackCamera },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = AppDimensions.Spacing32, end = AppDimensions.Spacing16)
+                    .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Cameraswitch,
+                    contentDescription = "Flip camera",
+                    tint = Color.White
+                )
+            }
 
             // Error banner if single face check failed
             if (!uiState.faceValidationError.isNullOrBlank()) {

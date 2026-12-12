@@ -3,4 +3,7 @@
     <external-files-path
         name="downloads"
         path="Download/" />
+    <cache-path
+        name="stop_capture"
+        path="stop_capture/" />
 </paths>

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import * as ExcelJS from 'exceljs';
 import { DataSource } from 'typeorm';
 import { ReportsService } from './reports.service';
 import { AttendanceDayEntity } from '../../database/entities/attendance-day.entity';
@@ -162,7 +163,44 @@ describe('ReportsService', () => {
   it('formats daily report CSV cleanly', async () => {
     const report = await service.getDailyReport(adminUser, { date: '2026-12-01' });
     const csv = service.dailyReportToCsv(report);
-    expect(csv).toContain('Date,Site Code,Site Name,Required,Assigned,Present');
-    expect(csv).toContain('ALL,All Sites (Global)');
+    expect(csv).toContain('Date,Site Code,Site Name,Shift,Required,Present');
+  });
+
+  it('builds multi-sheet global daily XLSX and single-sheet site XLSX', async () => {
+    const globalBuf = await service.buildDailyWorkbook(adminUser, {
+      date: '2026-12-01',
+    });
+    const wbGlobal = new ExcelJS.Workbook();
+    await wbGlobal.xlsx.load(globalBuf as any);
+    expect(wbGlobal.worksheets.length).toBe(3);
+    expect(wbGlobal.worksheets[0].name).toBe('Global Summary');
+
+    const singleBuf = await service.buildDailyWorkbook(adminUser, {
+      date: '2026-12-01',
+      site_codes: 'SITE_A',
+    });
+    const wbSingle = new ExcelJS.Workbook();
+    await wbSingle.xlsx.load(singleBuf as any);
+    expect(wbSingle.worksheets.length).toBe(1);
+    expect(wbSingle.worksheets[0].name).toContain('SITE_A');
+  });
+
+  it('builds range XLSX with Global Summary, Employee Tally, and Daily Punch Log', async () => {
+    const buf = await service.buildRangeWorkbook(adminUser, {
+      from: '2026-12-01',
+      to: '2026-12-02',
+      group_by: 'day',
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    expect(wb.worksheets.length).toBe(3);
+    expect(wb.worksheets[0].name).toBe('Global Summary');
+    const siteSheetText = wb.worksheets[1]
+      .getSheetValues()
+      .flat()
+      .filter(Boolean)
+      .join(' ');
+    expect(siteSheetText).toContain('Employee Tally');
+    expect(siteSheetText).toContain('Daily Punch Log');
   });
 });

@@ -1,18 +1,21 @@
-import {
-  Injectable,
-  NotFoundException,
-  ConflictException,
-  BadRequestException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, DataSource, IsNull } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { UserEntity, UserRole, UserStatus } from '../../database/entities/user.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
 import { AttendancePunchEntity, LocationType, PunchType } from '../../database/entities/attendance-punch.entity';
+import { AttendanceDayEntity, AttendanceDayStatus } from '../../database/entities/attendance-day.entity';
+import { SyncBatchEntity } from '../../database/entities/sync-batch.entity';
+import { TrackingSessionEntity } from '../../database/entities/tracking-session.entity';
+import { PunchEvidenceEntity } from '../../database/entities/punch-evidence.entity';
+import { EvidenceAccessLogEntity, EvidenceAccessKind } from '../../database/entities/evidence-access-log.entity';
+import { SiteDailySnapshotEntity } from '../../database/entities/site-daily-snapshot.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
+import { SiteSupervisorEntity } from '../../database/entities/site-supervisor.entity';
+import { SiteShiftEntity } from '../../database/entities/site-shift.entity';
+import { formatDateKolkata, getShiftBoundsUtcMs } from '../attendance/shift-time.util';
 import { AdminUserDto } from './dto/admin-user.dto';
 import { AdminSiteDto } from './dto/admin-site.dto';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -25,6 +28,8 @@ import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
 import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
 import { AdminAuditPunchDto, AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
 import { UpdateAppVersionDto } from './dto/update-app-version.dto';
+import { UpdatePunchPolicyDto } from './dto/update-punch-policy.dto';
+import { AppSettingEntity } from '../../database/entities/app-setting.entity';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { PermissionsService } from '../permissions/permissions.service';
 
@@ -42,7 +47,31 @@ export class AdminService {
     @InjectRepository(UserPhotoEntity)
     private readonly photoRepository: Repository<UserPhotoEntity>,
     private readonly permissionsService: PermissionsService,
+    @Optional()
+    @InjectRepository(AppSettingEntity)
+    private readonly appSettingRepository?: Repository<AppSettingEntity>,
+    @Optional()
+    private readonly dataSource?: DataSource,
+    @Optional()
+    @InjectRepository(SiteSupervisorEntity)
+    private readonly siteSupervisorRepository?: Repository<SiteSupervisorEntity>,
+    @Optional()
+    @InjectRepository(AttendanceDayEntity)
+    private readonly dayRepository?: Repository<AttendanceDayEntity>,
+    @Optional()
+    @InjectRepository(SiteShiftEntity)
+    private readonly siteShiftRepository?: Repository<SiteShiftEntity>,
   ) {}
+
+  private assertAdminOrSuperAdminForRename(caller?: AuthenticatedUser): void {
+    if (!caller) return;
+    if (caller.role !== UserRole.ADMIN && caller.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only Admins and Super Admins can change Employee IDs or Site Codes.',
+      });
+    }
+  }
 
   private async validateRoleChange(
     nextRoleRaw: string,
@@ -124,6 +153,11 @@ export class AdminService {
     const createdSites = await this.officeConfigRepository.find({ where: { createdBy: caller.userId } });
     createdSites.forEach((cs) => assignedCodes.add(cs.officeId));
 
+    if (this.siteSupervisorRepository) {
+      const supSites = await this.siteSupervisorRepository.find({ where: { userId: caller.userId } });
+      supSites.forEach((ss) => assignedCodes.add(ss.siteCode));
+    }
+
     return assignedCodes;
   }
 
@@ -150,7 +184,104 @@ export class AdminService {
     return counts;
   }
 
-  private toAdminSiteDto(o: OfficeConfigEntity, currentManpower: number): AdminSiteDto {
+  private async getSiteSupervisorsMap(
+    siteCodes?: string[],
+  ): Promise<Map<string, { user_id: string; name: string }[]>> {
+    const map = new Map<string, { user_id: string; name: string }[]>();
+    if (!this.siteSupervisorRepository) return map;
+
+    const rows =
+      siteCodes && siteCodes.length > 0
+        ? await this.siteSupervisorRepository.find({ where: { siteCode: In(siteCodes) } })
+        : await this.siteSupervisorRepository.find();
+    if (rows.length === 0) return map;
+
+    const userIds = Array.from(new Set(rows.map((r) => r.userId)));
+    const users = await this.userRepository.find({
+      where: { userId: In(userIds) },
+      select: ['userId', 'name'],
+    });
+    const nameById = new Map(users.map((u) => [u.userId, u.name]));
+
+    for (const r of rows) {
+      if (!map.has(r.siteCode)) map.set(r.siteCode, []);
+      map.get(r.siteCode)!.push({
+        user_id: r.userId,
+        name: nameById.get(r.userId) || r.userId,
+      });
+    }
+    return map;
+  }
+
+  private async syncSiteSupervisors(
+    siteCode: string,
+    supervisorIds: string[] | undefined,
+    assignedBy?: string,
+  ): Promise<void> {
+    if (supervisorIds === undefined || !this.siteSupervisorRepository) return;
+
+    const uniqueIds = Array.from(
+      new Set(supervisorIds.map((id) => (id || '').trim()).filter(Boolean)),
+    );
+    if (uniqueIds.length > 2) {
+      throw new BadRequestException({
+        code: 'TOO_MANY_SUPERVISORS',
+        message: 'A site can have at most 2 supervisors.',
+      });
+    }
+
+    if (uniqueIds.length > 0) {
+      const users = await this.userRepository.find({
+        where: { userId: In(uniqueIds), status: UserStatus.ACTIVE },
+        select: ['userId'],
+      });
+      const foundSet = new Set(users.map((u) => u.userId));
+      const missing = uniqueIds.filter((id) => !foundSet.has(id));
+      if (missing.length > 0) {
+        throw new BadRequestException({
+          code: 'INVALID_SUPERVISOR',
+          message: `Active user(s) not found: ${missing.join(', ')}`,
+        });
+      }
+    }
+
+    await this.siteSupervisorRepository.delete({ siteCode });
+    if (uniqueIds.length > 0) {
+      await this.siteSupervisorRepository.save(
+        uniqueIds.map((userId) =>
+          this.siteSupervisorRepository!.create({
+            siteCode,
+            userId,
+            assignedBy: assignedBy ?? null,
+          }),
+        ),
+      );
+    }
+  }
+
+  async getSupervisorCandidates(): Promise<{ user_id: string; name: string; role: string }[]> {
+    const users = await this.userRepository.find({
+      where: { status: UserStatus.ACTIVE },
+      select: ['userId', 'name', 'role'],
+      order: { name: 'ASC' },
+    });
+    const priority = (role: string) => {
+      const r = (role || '').toUpperCase();
+      if (r === 'SUPERVISOR') return 0;
+      if (r === 'ADMIN') return 1;
+      if (r === 'SUPER_ADMIN') return 2;
+      return 3;
+    };
+    return users
+      .sort((a, b) => priority(a.role) - priority(b.role) || a.name.localeCompare(b.name))
+      .map((u) => ({ user_id: u.userId, name: u.name, role: u.role }));
+  }
+
+  private toAdminSiteDto(
+    o: OfficeConfigEntity,
+    currentManpower: number,
+    supervisors: { user_id: string; name: string }[] = [],
+  ): AdminSiteDto {
     return {
       office_id: o.officeId,
       name: o.name,
@@ -163,6 +294,7 @@ export class AdminService {
       created_by: o.createdBy,
       required_manpower: o.requiredManpower ?? null,
       current_manpower: currentManpower,
+      supervisors,
     };
   }
 
@@ -179,8 +311,17 @@ export class AdminService {
       offices = await this.officeConfigRepository.find();
     }
 
-    const manpowerMap = await this.getSiteCurrentManpowerMap();
-    return offices.map((o) => this.toAdminSiteDto(o, manpowerMap.get(o.officeId) ?? 0));
+    const [manpowerMap, supervisorsMap] = await Promise.all([
+      this.getSiteCurrentManpowerMap(),
+      this.getSiteSupervisorsMap(offices.map((o) => o.officeId)),
+    ]);
+    return offices.map((o) =>
+      this.toAdminSiteDto(
+        o,
+        manpowerMap.get(o.officeId) ?? 0,
+        supervisorsMap.get(o.officeId) ?? [],
+      ),
+    );
   }
 
   private async generateUniqueSiteCode(name: string): Promise<string> {
@@ -241,8 +382,17 @@ export class AdminService {
       });
     }
 
-    const manpowerMap = await this.getSiteCurrentManpowerMap();
-    return this.toAdminSiteDto(saved, manpowerMap.get(saved.officeId) ?? 0);
+    await this.syncSiteSupervisors(saved.officeId, dto.supervisor_ids, caller?.userId);
+
+    const [manpowerMap, supervisorsMap] = await Promise.all([
+      this.getSiteCurrentManpowerMap(),
+      this.getSiteSupervisorsMap([saved.officeId]),
+    ]);
+    return this.toAdminSiteDto(
+      saved,
+      manpowerMap.get(saved.officeId) ?? 0,
+      supervisorsMap.get(saved.officeId) ?? [],
+    );
   }
 
   async updateSite(
@@ -268,6 +418,27 @@ export class AdminService {
       });
     }
 
+    const requestedNewOfficeId = dto.office_id?.trim().toUpperCase();
+    const isRenaming = Boolean(requestedNewOfficeId && requestedNewOfficeId !== officeId);
+    if (isRenaming) {
+      this.assertAdminOrSuperAdminForRename(caller);
+      if (!/^[A-Z0-9_-]{2,64}$/.test(requestedNewOfficeId!)) {
+        throw new BadRequestException({
+          code: 'INVALID_SITE_CODE',
+          message: 'Site Code must be 2–64 characters (letters, digits, underscore, or hyphen).',
+        });
+      }
+      const existingTarget = await this.officeConfigRepository.findOne({
+        where: { officeId: requestedNewOfficeId },
+      });
+      if (existingTarget) {
+        throw new ConflictException({
+          code: 'SITE_ALREADY_EXISTS',
+          message: `Site Code '${requestedNewOfficeId}' already exists.`,
+        });
+      }
+    }
+
     if (dto.name !== undefined && dto.name.trim().length > 0) {
       site.name = dto.name.trim();
     }
@@ -290,10 +461,42 @@ export class AdminService {
       site.requiredManpower = dto.required_manpower;
     }
 
-    const saved = await this.officeConfigRepository.save(site);
+    let saved: OfficeConfigEntity;
+    if (isRenaming && this.dataSource) {
+      saved = await this.dataSource.transaction(async (manager) => {
+        const officeRepo = manager.getRepository(OfficeConfigEntity);
+        const cloned = officeRepo.create({ ...site, officeId: requestedNewOfficeId! });
+        const inserted = await officeRepo.save(cloned);
 
-    const manpowerMap = await this.getSiteCurrentManpowerMap();
-    return this.toAdminSiteDto(saved, manpowerMap.get(saved.officeId) ?? 0);
+        await manager.getRepository(UserEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+        await manager.getRepository(UserSiteEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+        await manager.getRepository(AttendancePunchEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+        await manager.getRepository(AttendanceDayEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+        await manager.getRepository(SiteDailySnapshotEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+        await manager.getRepository(SiteSupervisorEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+        await manager.getRepository(SiteShiftEntity).update({ siteCode: officeId }, { siteCode: requestedNewOfficeId! });
+
+        await officeRepo.delete({ officeId });
+        return inserted;
+      });
+    } else {
+      if (isRenaming) {
+        site.officeId = requestedNewOfficeId!;
+      }
+      saved = await this.officeConfigRepository.save(site);
+    }
+
+    await this.syncSiteSupervisors(saved.officeId, dto.supervisor_ids, caller?.userId);
+
+    const [manpowerMap, supervisorsMap] = await Promise.all([
+      this.getSiteCurrentManpowerMap(),
+      this.getSiteSupervisorsMap([saved.officeId]),
+    ]);
+    return this.toAdminSiteDto(
+      saved,
+      manpowerMap.get(saved.officeId) ?? 0,
+      supervisorsMap.get(saved.officeId) ?? [],
+    );
   }
 
   async deactivateSite(
@@ -628,12 +831,81 @@ export class AdminService {
       }
     }
 
+    const requestedNewUserId = dto.user_id?.trim().toUpperCase();
+    const isRenamingUser = Boolean(requestedNewUserId && requestedNewUserId !== userId);
+    if (isRenamingUser) {
+      this.assertAdminOrSuperAdminForRename(caller);
+      if (caller?.userId && caller.userId.toUpperCase() === userId.toUpperCase()) {
+        throw new BadRequestException({
+          code: 'CANNOT_RENAME_SELF',
+          message: 'You cannot rename your own currently logged-in Employee ID.',
+        });
+      }
+      if (!/^[A-Z0-9_-]{2,64}$/.test(requestedNewUserId!)) {
+        throw new BadRequestException({
+          code: 'INVALID_USER_ID',
+          message: 'Employee ID must be 2–64 characters (letters, digits, underscore, or hyphen).',
+        });
+      }
+      const existingTargetUser = await this.userRepository.findOne({
+        where: { userId: requestedNewUserId },
+      });
+      if (existingTargetUser) {
+        throw new ConflictException({
+          code: 'USER_ALREADY_EXISTS',
+          message: `Employee ID '${requestedNewUserId}' already exists.`,
+        });
+      }
+    }
+
     if (dto.name !== undefined && dto.name.trim().length > 0) {
       user.name = dto.name.trim();
     }
 
     if (dto.role) {
       user.role = await this.validateRoleChange(dto.role, user, caller);
+    }
+
+    let effectiveUserId = userId;
+    if (isRenamingUser && this.dataSource) {
+      await this.dataSource.transaction(async (manager) => {
+        const uRepo = manager.getRepository(UserEntity);
+        const clonedUser = uRepo.create({
+          userId: requestedNewUserId!,
+          name: user.name,
+          passwordHash: user.passwordHash,
+          role: user.role,
+          siteCode: user.siteCode,
+          status: user.status,
+          photoChangeUsed: user.photoChangeUsed,
+          createdAt: user.createdAt,
+        });
+        await uRepo.save(clonedUser);
+
+        await manager.getRepository(UserSiteEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(UserSiteEntity).update({ assignedBy: userId }, { assignedBy: requestedNewUserId! });
+        await manager.getRepository(UserPhotoEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(AttendancePunchEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(AttendancePunchEntity).update({ refUserId: userId }, { refUserId: requestedNewUserId! });
+        await manager.getRepository(AttendancePunchEntity).update({ markedByUserId: userId }, { markedByUserId: requestedNewUserId! });
+        await manager.getRepository(AttendanceDayEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(SyncBatchEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(TrackingSessionEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(PunchEvidenceEntity).update({ userId }, { userId: requestedNewUserId! });
+        await manager.getRepository(EvidenceAccessLogEntity).update({ adminUserId: userId }, { adminUserId: requestedNewUserId! });
+        await manager.getRepository(EvidenceAccessLogEntity).update(
+          { kind: EvidenceAccessKind.PROXY_PHOTO, targetId: userId },
+          { targetId: requestedNewUserId! },
+        );
+        await manager.getRepository(OfficeConfigEntity).update({ createdBy: userId }, { createdBy: requestedNewUserId! });
+
+        await uRepo.delete({ userId });
+      });
+      effectiveUserId = requestedNewUserId!;
+      user.userId = effectiveUserId;
+    } else if (isRenamingUser) {
+      effectiveUserId = requestedNewUserId!;
+      user.userId = effectiveUserId;
     }
 
     if (dto.site_code || (dto.site_codes && dto.site_codes.length > 0)) {
@@ -659,21 +931,21 @@ export class AdminService {
       user.siteCode = primarySite;
 
       if (dto.site_codes && dto.site_codes.length > 0) {
-        await this.userSiteRepository.delete({ userId });
+        await this.userSiteRepository.delete({ userId: effectiveUserId });
         for (const sc of dto.site_codes) {
           await this.userSiteRepository.save({
-            userId,
+            userId: effectiveUserId,
             siteCode: sc,
             assignedBy: caller?.userId,
           });
         }
       } else if (dto.site_code) {
         const existing = await this.userSiteRepository.findOne({
-          where: { userId, siteCode: dto.site_code },
+          where: { userId: effectiveUserId, siteCode: dto.site_code },
         });
         if (!existing) {
           await this.userSiteRepository.save({
-            userId,
+            userId: effectiveUserId,
             siteCode: dto.site_code,
             assignedBy: caller?.userId,
           });
@@ -687,7 +959,7 @@ export class AdminService {
       where: { officeId: saved.siteCode },
     });
     const assignedSitesEntities = await this.userSiteRepository.find({
-      where: { userId },
+      where: { userId: effectiveUserId },
     });
     const offices = await this.officeConfigRepository.find();
     const officeMap = new Map(offices.map((o) => [o.officeId, o.name]));
@@ -825,6 +1097,7 @@ export class AdminService {
     const qb = this.punchRepository
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.user', 'u')
+      .where('p.deletedAt IS NULL')
       .orderBy('p.punchTimeUtc', 'DESC');
 
     const accessible = await this.getAccessibleSiteCodes(caller);
@@ -1594,7 +1867,10 @@ export class AdminService {
       : false;
 
     const punches = await this.punchRepository.find({
-      where: { userId: targetUserId, dateLocal },
+      where: [
+        { userId: targetUserId, shiftDate: dateLocal, deletedAt: IsNull() },
+        { userId: targetUserId, shiftDate: IsNull(), dateLocal, deletedAt: IsNull() },
+      ],
       order: { punchTimeUtc: 'ASC' },
     });
 
@@ -1631,6 +1907,9 @@ export class AdminService {
           ? markerNameMap.get(p.markedByUserId) || p.markedByUserId
           : null,
         site_code: p.siteCode || user.siteCode,
+        shift_id: p.shiftId ?? null,
+        shift_name: p.shiftName ?? p.shiftType ?? null,
+        shift_date: p.shiftDate ?? p.dateLocal,
       };
 
       if (canAudit) {
@@ -1809,6 +2088,210 @@ export class AdminService {
       latest_version_name: saved.latestVersionName ?? '',
       apk_download_url: saved.apkDownloadUrl ?? null,
       release_notes: saved.releaseNotes ?? null,
+    };
+  }
+
+  async getPunchPolicySettings(): Promise<{
+    min_app_version_for_punch: string;
+    min_app_version_effective_from: string;
+    enforce_score_policy_self: boolean;
+    proxy_evidence_grace_hours: number;
+  }> {
+    if (!this.appSettingRepository) {
+      return {
+        min_app_version_for_punch: '',
+        min_app_version_effective_from: '',
+        enforce_score_policy_self: false,
+        proxy_evidence_grace_hours: 24,
+      };
+    }
+    const rows = await this.appSettingRepository.find({
+      where: {
+        settingKey: In([
+          'min_app_version_for_punch',
+          'min_app_version_effective_from',
+          'enforce_score_policy_self',
+          'proxy_evidence_grace_hours',
+        ]),
+      },
+    });
+    const map = new Map(rows.map((r) => [r.settingKey, r.settingValue]));
+    const graceRaw = parseInt(map.get('proxy_evidence_grace_hours') || '', 10);
+    return {
+      min_app_version_for_punch: (map.get('min_app_version_for_punch') || '').trim(),
+      min_app_version_effective_from: (map.get('min_app_version_effective_from') || '').trim(),
+      enforce_score_policy_self:
+        (map.get('enforce_score_policy_self') || '').trim().toLowerCase() === 'true',
+      proxy_evidence_grace_hours:
+        Number.isFinite(graceRaw) && graceRaw >= 1 ? graceRaw : 24,
+    };
+  }
+
+  async updatePunchPolicySettings(dto: UpdatePunchPolicyDto) {
+    if (!this.appSettingRepository) {
+      throw new BadRequestException('Settings repository is not available.');
+    }
+
+    const current = await this.getPunchPolicySettings();
+
+    if (dto.min_app_version_for_punch !== undefined) {
+      const trimmed = dto.min_app_version_for_punch.trim();
+      if (trimmed !== '' && !/^\d+\.\d+\.\d+$/.test(trimmed)) {
+        throw new BadRequestException({
+          code: 'INVALID_VERSION_FORMAT',
+          message: 'Minimum app version must match X.Y.Z (e.g. 1.2.1) or be empty to disable.',
+        });
+      }
+
+      await this.appSettingRepository.save(
+        this.appSettingRepository.create({
+          settingKey: 'min_app_version_for_punch',
+          settingValue: trimmed,
+        }),
+      );
+
+      if (trimmed === '') {
+        await this.appSettingRepository.save(
+          this.appSettingRepository.create({
+            settingKey: 'min_app_version_effective_from',
+            settingValue: '',
+          }),
+        );
+      } else if (trimmed !== current.min_app_version_for_punch || !current.min_app_version_effective_from) {
+        await this.appSettingRepository.save(
+          this.appSettingRepository.create({
+            settingKey: 'min_app_version_effective_from',
+            settingValue: new Date().toISOString(),
+          }),
+        );
+      }
+    }
+
+    if (dto.enforce_score_policy_self !== undefined) {
+      await this.appSettingRepository.save(
+        this.appSettingRepository.create({
+          settingKey: 'enforce_score_policy_self',
+          settingValue: dto.enforce_score_policy_self ? 'true' : 'false',
+        }),
+      );
+    }
+
+    if (dto.proxy_evidence_grace_hours !== undefined) {
+      await this.appSettingRepository.save(
+        this.appSettingRepository.create({
+          settingKey: 'proxy_evidence_grace_hours',
+          settingValue: String(dto.proxy_evidence_grace_hours),
+        }),
+      );
+    }
+
+    return this.getPunchPolicySettings();
+  }
+
+  async deletePunch(
+    punchUuid: string,
+    reasonRaw: string,
+    caller?: AuthenticatedUser,
+  ): Promise<{ success: boolean; deleted_count: number; shift_date: string; user_id: string }> {
+    const reason = (reasonRaw || '').trim();
+    if (!reason) {
+      throw new BadRequestException({
+        code: 'DELETE_REASON_REQUIRED',
+        message: 'A reason is required to delete a punch.',
+      });
+    }
+
+    const punch = await this.punchRepository.findOne({
+      where: { punchUuid, deletedAt: IsNull() },
+    });
+    if (!punch) {
+      throw new NotFoundException({
+        code: 'PUNCH_NOT_FOUND',
+        message: 'Punch not found or already deleted.',
+      });
+    }
+
+    const accessible = await this.getAccessibleSiteCodes(caller);
+    if (accessible && (!punch.siteCode || !accessible.has(punch.siteCode))) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN_SITE',
+        message: 'You can only delete punches for sites under your supervision.',
+      });
+    }
+
+    const shiftDate = punch.shiftDate || punch.dateLocal;
+    const today = formatDateKolkata(new Date());
+    const nowMs = Date.now();
+
+    if (shiftDate < today) {
+      let withinGrace = false;
+      if (punch.shiftId != null && this.siteShiftRepository) {
+        const shift = await this.siteShiftRepository.findOne({ where: { id: punch.shiftId } });
+        if (shift) {
+          const bounds = getShiftBoundsUtcMs(shift, shiftDate);
+          if (nowMs <= bounds.checkoutEndUtcMs) {
+            withinGrace = true;
+          }
+        }
+      }
+      if (!withinGrace) {
+        throw new BadRequestException({
+          code: 'DELETE_WINDOW_EXPIRED',
+          message: 'Punches can only be deleted for the current shift date (or within checkout grace for night shifts).',
+        });
+      }
+    }
+
+    const relatedPunches = await this.punchRepository.find({
+      where: [
+        { userId: punch.userId, shiftDate, deletedAt: IsNull() },
+        { userId: punch.userId, shiftDate: IsNull(), dateLocal: shiftDate, deletedAt: IsNull() },
+      ],
+    });
+
+    const deletedAt = new Date();
+    for (const p of relatedPunches) {
+      p.deletedAt = deletedAt;
+      p.deletedBy = caller?.userId ?? null;
+      p.deleteReason = reason.slice(0, 256);
+    }
+    if (relatedPunches.length > 0) {
+      await this.punchRepository.save(relatedPunches);
+    }
+
+    if (this.dayRepository) {
+      const remaining = await this.punchRepository.find({
+        where: [
+          { userId: punch.userId, shiftDate, deletedAt: IsNull() },
+          { userId: punch.userId, shiftDate: IsNull(), dateLocal: shiftDate, deletedAt: IsNull() },
+        ],
+        order: { punchTimeUtc: 'ASC' },
+      });
+
+      const inPunches = remaining.filter((p) => p.type === PunchType.IN);
+      const outPunches = remaining.filter((p) => p.type === PunchType.OUT);
+      const firstIn = inPunches.length > 0 ? inPunches[0].punchTimeUtc : null;
+      const lastOut = outPunches.length > 0 ? outPunches[outPunches.length - 1].punchTimeUtc : null;
+
+      let dayRecord = await this.dayRepository.findOne({
+        where: { userId: punch.userId, date: shiftDate },
+      });
+      if (dayRecord) {
+        dayRecord.inTime = firstIn;
+        dayRecord.outTime = lastOut;
+        dayRecord.status =
+          firstIn && lastOut
+            ? AttendanceDayStatus.COMPLETE
+            : AttendanceDayStatus.NO_RECORD;
+        await this.dayRepository.save(dayRecord);
+      }
+    }
+
+    return {
+      success: true,
+      deleted_count: relatedPunches.length,
+      shift_date: shiftDate,
+      user_id: punch.userId,
     };
   }
 }

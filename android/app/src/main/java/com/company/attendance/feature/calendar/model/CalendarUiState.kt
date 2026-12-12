@@ -29,7 +29,8 @@ data class DayDetailUiState(
     val outTimeFormatted: String?, // e.g., "06:30 PM" or null
     val status: DayStatus,
     val timeUnverified: Boolean = false,
-    val syncStatus: SyncStatus? = null
+    val syncStatus: SyncStatus? = null,
+    val shiftName: String? = null
 )
 
 /**

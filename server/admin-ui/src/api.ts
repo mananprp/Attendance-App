@@ -17,6 +17,12 @@ import {
   ManpowerDailyReport,
   ManpowerSiteEmployeeRow,
   ManpowerSummaryReport,
+  SupervisorCandidate,
+  SiteShiftDto,
+  ManpowerPageResponse,
+  ManpowerHistoryRow,
+  ShortageReportResponse,
+  TodayByShiftResponse,
 } from './types';
 
 const ADMIN_UI_PERMISSIONS = [
@@ -24,13 +30,15 @@ const ADMIN_UI_PERMISSIONS = [
   'punches.view',
   'users.manage',
   'sites.manage',
+  'shifts.manage',
+  'manpower.manage',
   'tracking.view',
   'audit.view',
   'settings.manage',
   'roles.manage',
 ];
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://attendance.pess.co.in/v1';
+const API_BASE = import.meta.env.VITE_API_BASE || '/v1';
 
 export function getAuthToken(): string | null {
   return localStorage.getItem('admin_token');
@@ -402,6 +410,7 @@ export const api = {
   },
 
   async updateUser(userId: string, data: {
+    user_id?: string;
     name?: string;
     role?: string;
     site_code?: string;
@@ -450,6 +459,10 @@ export const api = {
     return request<AdminSite[]>('/admin/sites');
   },
 
+  async getSupervisorCandidates(): Promise<SupervisorCandidate[]> {
+    return request<SupervisorCandidate[]>('/admin/sites/supervisor-candidates');
+  },
+
   async createSite(data: {
     office_id?: string;
     name: string;
@@ -458,6 +471,7 @@ export const api = {
     radius_m?: number;
     timezone?: string;
     required_manpower?: number;
+    supervisor_ids?: string[];
   }): Promise<AdminSite> {
     return request<AdminSite>('/admin/sites', {
       method: 'POST',
@@ -468,6 +482,7 @@ export const api = {
   async updateSite(
     officeId: string,
     data: {
+      office_id?: string;
       name?: string;
       latitude?: number;
       longitude?: number;
@@ -475,6 +490,7 @@ export const api = {
       timezone?: string;
       match_threshold?: number;
       required_manpower?: number | null;
+      supervisor_ids?: string[];
     },
   ): Promise<AdminSite> {
     return request<AdminSite>(`/admin/sites/${officeId}`, {
@@ -516,6 +532,7 @@ export const api = {
     name: string;
     description?: string;
     capture_evidence?: boolean;
+    counts_towards_manpower?: boolean;
     permissions: string[];
   }): Promise<RoleDto> {
     return request<RoleDto>('/admin/roles', {
@@ -529,6 +546,7 @@ export const api = {
     data: {
       description?: string;
       capture_evidence?: boolean;
+      counts_towards_manpower?: boolean;
       permissions?: string[];
     },
   ): Promise<RoleDto> {
@@ -569,6 +587,31 @@ export const api = {
     return request('/admin/evidence/purge', {
       method: 'POST',
       body: JSON.stringify({ confirm: true, mode }),
+    });
+  },
+
+  async getPunchPolicySettings(): Promise<{
+    min_app_version_for_punch: string;
+    min_app_version_effective_from: string;
+    enforce_score_policy_self: boolean;
+    proxy_evidence_grace_hours: number;
+  }> {
+    return request('/admin/settings/punch-policy');
+  },
+
+  async updatePunchPolicySettings(data: {
+    min_app_version_for_punch?: string;
+    enforce_score_policy_self?: boolean;
+    proxy_evidence_grace_hours?: number;
+  }): Promise<{
+    min_app_version_for_punch: string;
+    min_app_version_effective_from: string;
+    enforce_score_policy_self: boolean;
+    proxy_evidence_grace_hours: number;
+  }> {
+    return request('/admin/settings/punch-policy', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
     });
   },
 
@@ -627,5 +670,135 @@ export const api = {
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
+  },
+
+  // --- Shifts & Manpower (Phase 1) ---
+  async getShifts(siteCode?: string, includeInactive = false): Promise<SiteShiftDto[]> {
+    const params = new URLSearchParams();
+    if (siteCode) params.append('site_code', siteCode);
+    if (includeInactive) params.append('include_inactive', 'true');
+    const q = params.toString() ? `?${params.toString()}` : '';
+    return request<SiteShiftDto[]>(`/admin/shifts${q}`);
+  },
+
+  async createShift(data: {
+    site_code?: string;
+    name: string;
+    start_time: string;
+    end_time: string;
+    crosses_midnight?: boolean;
+    duty_minutes: number;
+    ot_enabled?: boolean;
+    ot_after_minutes?: number;
+    early_entry_minutes?: number;
+    late_entry_minutes?: number;
+    checkout_grace_minutes?: number;
+  }): Promise<SiteShiftDto> {
+    return request<SiteShiftDto>('/admin/shifts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateShift(
+    id: number,
+    data: Partial<{
+      name: string;
+      start_time: string;
+      end_time: string;
+      crosses_midnight: boolean;
+      duty_minutes: number;
+      ot_enabled: boolean;
+      ot_after_minutes: number;
+      early_entry_minutes: number;
+      late_entry_minutes: number;
+      checkout_grace_minutes: number;
+    }>,
+  ): Promise<SiteShiftDto> {
+    return request<SiteShiftDto>(`/admin/shifts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deactivateShift(id: number): Promise<SiteShiftDto> {
+    return request<SiteShiftDto>(`/admin/shifts/${id}/deactivate`, { method: 'PATCH' });
+  },
+
+  async activateShift(id: number): Promise<SiteShiftDto> {
+    return request<SiteShiftDto>(`/admin/shifts/${id}/activate`, { method: 'PATCH' });
+  },
+
+  async getManpowerSites(): Promise<{ office_id: string; name: string }[]> {
+    return request<{ office_id: string; name: string }[]>('/admin/manpower/sites');
+  },
+
+  async getManpower(siteCode: string, date?: string): Promise<ManpowerPageResponse> {
+    const params = new URLSearchParams({ site_code: siteCode });
+    if (date) params.append('date', date);
+    return request<ManpowerPageResponse>(`/admin/manpower?${params.toString()}`);
+  },
+
+  async saveManpower(data: {
+    site_code: string;
+    effective_from: string;
+    entries: { shift_id?: number; shift_name?: string; approved_count?: number; required_count: number }[];
+  }): Promise<ManpowerPageResponse> {
+    return request<ManpowerPageResponse>('/admin/manpower', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async getManpowerHistory(
+    siteCode: string,
+    shiftId?: number,
+    limit = 100,
+  ): Promise<ManpowerHistoryRow[]> {
+    const params = new URLSearchParams({ site_code: siteCode, limit: String(limit) });
+    if (shiftId) params.append('shift_id', String(shiftId));
+    return request<ManpowerHistoryRow[]>(`/admin/manpower/history?${params.toString()}`);
+  },
+
+  async deletePunch(
+    punchUuid: string,
+    reason: string,
+  ): Promise<{ success: boolean; deleted_count: number; shift_date: string; user_id: string }> {
+    return request(`/admin/punches/${encodeURIComponent(punchUuid)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  async getShortageReport(paramsObj: { date?: string; site_codes?: string[] } = {}): Promise<ShortageReportResponse> {
+    const params = new URLSearchParams();
+    if (paramsObj.date) params.append('date', paramsObj.date);
+    if (paramsObj.site_codes && paramsObj.site_codes.length > 0) {
+      params.append('site_codes', paramsObj.site_codes.join(','));
+    }
+    const q = params.toString() ? `?${params.toString()}` : '';
+    return request<ShortageReportResponse>(`/admin/reports/manpower/shortage${q}`);
+  },
+
+  async downloadShortageCsv(paramsObj: { date?: string; site_codes?: string[] } = {}): Promise<void> {
+    const params = new URLSearchParams({ format: 'csv' });
+    if (paramsObj.date) params.append('date', paramsObj.date);
+    if (paramsObj.site_codes && paramsObj.site_codes.length > 0) {
+      params.append('site_codes', paramsObj.site_codes.join(','));
+    }
+    return this.downloadReportCsv(
+      `/admin/reports/manpower/shortage?${params.toString()}`,
+      `shortage_report_${paramsObj.date || 'today'}.csv`,
+    );
+  },
+
+  async getTodayByShift(paramsObj: { date?: string; site_codes?: string[] } = {}): Promise<TodayByShiftResponse> {
+    const params = new URLSearchParams();
+    if (paramsObj.date) params.append('date', paramsObj.date);
+    if (paramsObj.site_codes && paramsObj.site_codes.length > 0) {
+      params.append('site_codes', paramsObj.site_codes.join(','));
+    }
+    const q = params.toString() ? `?${params.toString()}` : '';
+    return request<TodayByShiftResponse>(`/admin/reports/manpower/today-by-shift${q}`);
   },
 };

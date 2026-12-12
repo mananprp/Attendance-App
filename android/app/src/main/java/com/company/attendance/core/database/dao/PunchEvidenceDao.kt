@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.company.attendance.core.database.entity.PunchEvidenceEntity
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PunchEvidenceDao {
@@ -19,6 +20,9 @@ interface PunchEvidenceDao {
 
     @Query("SELECT COUNT(*) FROM punch_evidence WHERE uploaded = 0")
     suspend fun countPending(): Int
+
+    @Query("SELECT COUNT(*) FROM punch_evidence WHERE uploaded = 0")
+    fun observePendingCount(): Flow<Int>
 
     @Query("UPDATE punch_evidence SET uploaded = 1 WHERE punch_id = :punchId")
     suspend fun markPunchUploaded(punchId: String)

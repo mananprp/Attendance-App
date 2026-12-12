@@ -21,6 +21,16 @@ export class SyncPunchItemDto {
   @IsString()
   @IsOptional()
   shift_type?: string;
+
+  @ApiProperty({ example: 1, required: false, nullable: true })
+  @IsNumber()
+  @IsOptional()
+  shift_id?: number | null;
+
+  @ApiProperty({ example: 'DEFAULT_OFFICE', required: false, nullable: true })
+  @IsString()
+  @IsOptional()
+  site_code?: string | null;
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   @IsUUID()
   @IsNotEmpty()

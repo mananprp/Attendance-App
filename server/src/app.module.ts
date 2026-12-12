@@ -14,6 +14,7 @@ import { PermissionsModule } from './modules/permissions/permissions.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { EvidenceModule } from './modules/evidence/evidence.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { ShiftsModule } from './modules/shifts/shifts.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -35,6 +36,7 @@ import { AppService } from './app.service';
     TrackingModule,
     EvidenceModule,
     ReportsModule,
+    ShiftsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

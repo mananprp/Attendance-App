@@ -93,3 +93,23 @@
 
 
 
+
+
+## Phase D — Review Fixes, Score/Version Policy & Missing Evidence
+
+### 1. Proxy Sync & Self Sync Policy (`POST /v1/attendance/proxy/sync`, `POST /v1/attendance/sync`)
+- Per-item results in `results[]` now include an optional `code?: string | null` (`FORBIDDEN_SITE`, `TARGET_NOT_ASSIGNED`, `TARGET_INACTIVE`, `OUTSIDE_GEOFENCE`, `REF_MISMATCH_USER`, `NO_PHOTO`, `DUPLICATE_DAY_PUNCH`, `MISSING_SCORE`, `LOW_SCORE`, `LOW_FRAME_SCORE`, `APP_UPDATE_REQUIRED`, `SERVER_ERROR`, `INVALID_PAYLOAD`, `SELF_PROXY_FORBIDDEN`).
+- `POST /v1/attendance/proxy/sync` no longer throws batch-wide `403 FORBIDDEN_SITE` for an invalid item; each item is isolated in its own transaction and returns per-item `REJECTED` results.
+- Self-punch review flags add `FLAG_LOW_FRAME` and `FLAG_NO_SCORE`; when `enforce_score_policy_self` is `true`, self-punches are rejected with `MISSING_SCORE` / `LOW_SCORE` / `LOW_FRAME_SCORE`.
+- Hourly scheduled job flags supervisor punches older than `proxy_evidence_grace_hours` without evidence frames with `FLAG_PROXY_NO_EVIDENCE` (when `proxy_evidence_required` is `true`).
+
+### 2. Config & Punch Policy Settings
+- `GET /v1/config` — Adds optional `min_app_version_for_punch?: string | null`.
+- `GET /v1/admin/settings/punch-policy` (`settings.manage`) — Returns `{ min_app_version_for_punch, min_app_version_effective_from, enforce_score_policy_self, proxy_evidence_grace_hours }`.
+- `PATCH /v1/admin/settings/punch-policy` (`settings.manage`) — Updates punch policy settings; validates `X.Y.Z` version format and sets `min_app_version_effective_from` to current UTC timestamp when enabling/updating `min_app_version_for_punch`.
+
+### 3. Multi-Sheet Excel Manpower Reports (`format=xlsx`)
+- `GET /v1/admin/reports/manpower/daily?date=&site_codes=&format=xlsx` (`reports.view`) — Returns an `.xlsx` workbook:
+  - Global / multi-site: Sheet 1 `Global Summary` (per-site Registered, Present, Complete, Missed, Absent, Required Allocation Request, Shortfall, Coverage %, Total Hours, Shift counts + Global Total) + Sheet 2+ per site (top summary line + employee IN/OUT table).
+  - Single site (`site_codes=<one_site>`): Exports only that site's sheet.
+- `GET /v1/admin/reports/manpower/summary?from=&to=&group_by=&site_codes=&format=xlsx` (`reports.view`) — Returns an `.xlsx` workbook for Weekly / Monthly / Custom ranges with `Global Summary` (when global/multi-site) + per-site sheets (top summary line + Employee Tally + Daily Punch Log).

@@ -25,6 +25,9 @@ export class RoleEntity {
   @Column({ name: 'capture_evidence', default: false })
   captureEvidence: boolean;
 
+  @Column({ name: 'counts_towards_manpower', default: true })
+  countsTowardsManpower: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

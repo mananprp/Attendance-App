@@ -114,6 +114,7 @@ data class AdminActionResponseDto(
 
 @Serializable
 data class UpdateSiteRequestDto(
+    @SerialName("office_id") val officeId: String? = null,
     @SerialName("name") val name: String? = null,
     @SerialName("latitude") val latitude: Double? = null,
     @SerialName("longitude") val longitude: Double? = null,
@@ -125,6 +126,7 @@ data class UpdateSiteRequestDto(
 
 @Serializable
 data class UpdateUserRequestDto(
+    @SerialName("user_id") val userId: String? = null,
     @SerialName("name") val name: String? = null,
     @SerialName("role") val role: String? = null,
     @SerialName("site_code") val siteCode: String? = null,
@@ -165,6 +167,22 @@ data class OfficeSiteDto(
 )
 
 @Serializable
+data class SiteShiftConfigDto(
+    @SerialName("shift_id") val shiftId: Int,
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean = false,
+    @SerialName("duty_minutes") val dutyMinutes: Int = 480,
+    @SerialName("ot_enabled") val otEnabled: Boolean = true,
+    @SerialName("ot_after_minutes") val otAfterMinutes: Int = 480,
+    @SerialName("early_entry_minutes") val earlyEntryMinutes: Int = 60,
+    @SerialName("late_entry_minutes") val lateEntryMinutes: Int = 120,
+    @SerialName("checkout_grace_minutes") val checkoutGraceMinutes: Int = 360
+)
+
+@Serializable
 data class AppConfigResponseDto(
     @SerialName("office_lat") val officeLat: Double,
     @SerialName("office_lng") val officeLng: Double,
@@ -174,6 +192,7 @@ data class AppConfigResponseDto(
     @SerialName("sync_jitter_minutes") val syncJitterMinutes: Int,
     @SerialName("match_threshold") val matchThreshold: Float,
     @SerialName("assigned_sites") val assignedSites: List<OfficeSiteDto>? = null,
+    @SerialName("shifts") val shifts: List<SiteShiftConfigDto>? = null,
     @SerialName("min_frames_passing") val minFramesPassing: Int? = 2,
     @SerialName("min_pairwise_consistency") val minPairwiseConsistency: Float? = 0.50f,
     @SerialName("min_frame_floor_ratio") val minFrameFloorRatio: Float? = 0.75f,
@@ -221,14 +240,211 @@ data class SyncPunchItemDto(
     @SerialName("ref_photo_version") val refPhotoVersion: Int? = null,
     @SerialName("frame_scores") val frameScores: String? = null,
     @SerialName("app_version") val appVersion: String? = null,
-    @SerialName("match_score_raw") val matchScoreRaw: Float? = null
+    @SerialName("match_score_raw") val matchScoreRaw: Float? = null,
+    @SerialName("shift_id") val shiftId: Int? = null,
+    @SerialName("site_code") val siteCode: String? = null
 )
 
 @Serializable
 data class PunchSyncResultDto(
     @SerialName("punch_uuid") val punchUuid: String,
     @SerialName("status") val status: String, // ACCEPTED, DUPLICATE, REJECTED
-    @SerialName("reason") val reason: String? = null
+    @SerialName("reason") val reason: String? = null,
+    @SerialName("code") val code: String? = null,
+    @SerialName("shift_id") val shiftId: Int? = null,
+    @SerialName("shift_name") val shiftName: String? = null,
+    @SerialName("shift_date") val shiftDate: String? = null
+)
+
+@Serializable
+data class TodayShiftStatusDto(
+    @SerialName("shift_id") val shiftId: Int,
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean = false,
+    @SerialName("duty_minutes") val dutyMinutes: Int = 480,
+    @SerialName("ot_enabled") val otEnabled: Boolean = true,
+    @SerialName("ot_after_minutes") val otAfterMinutes: Int = 480,
+    @SerialName("early_entry_minutes") val earlyEntryMinutes: Int = 60,
+    @SerialName("late_entry_minutes") val lateEntryMinutes: Int = 120,
+    @SerialName("checkout_grace_minutes") val checkoutGraceMinutes: Int = 360,
+    @SerialName("required") val required: Int? = null,
+    @SerialName("filled") val filled: Int = 0,
+    @SerialName("remaining") val remaining: Int? = null
+)
+
+@Serializable
+data class TodaySiteShiftsResponseDto(
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("date") val date: String,
+    @SerialName("shifts") val shifts: List<TodayShiftStatusDto> = emptyList()
+)
+
+@Serializable
+data class DeletePunchRequestDto(
+    @SerialName("reason") val reason: String
+)
+
+@Serializable
+data class DeletePunchResponseDto(
+    @SerialName("success") val success: Boolean = true,
+    @SerialName("deleted_count") val deletedCount: Int = 0,
+    @SerialName("shift_date") val shiftDate: String = "",
+    @SerialName("user_id") val userId: String = ""
+)
+
+@Serializable
+data class TodayByShiftRecordDto(
+    @SerialName("user_id") val userId: String,
+    @SerialName("user_name") val userName: String,
+    @SerialName("role") val role: String = "EMPLOYEE",
+    @SerialName("in_punch_uuid") val inPunchUuid: String? = null,
+    @SerialName("in_time_utc") val inTimeUtc: String? = null,
+    @SerialName("out_time_utc") val outTimeUtc: String? = null,
+    @SerialName("location_type") val locationType: String = "OFFICE",
+    @SerialName("method") val method: String = "SELF",
+    @SerialName("ot_minutes") val otMinutes: Int = 0,
+    @SerialName("status") val status: String = "IN_PROGRESS"
+)
+
+@Serializable
+data class TodayByShiftGroupDto(
+    @SerialName("shift_id") val shiftId: Int? = null,
+    @SerialName("shift_name") val shiftName: String,
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    @SerialName("ot_enabled") val otEnabled: Boolean = false,
+    @SerialName("records") val records: List<TodayByShiftRecordDto> = emptyList()
+)
+
+@Serializable
+data class TodayRejectedPunchDto(
+    @SerialName("id") val id: Int = 0,
+    @SerialName("punch_uuid") val punchUuid: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("user_name") val userName: String,
+    @SerialName("shift_id") val shiftId: Int? = null,
+    @SerialName("shift_name") val shiftName: String? = null,
+    @SerialName("type") val type: String,
+    @SerialName("method") val method: String = "SELF",
+    @SerialName("rejection_code") val rejectionCode: String,
+    @SerialName("rejection_reason") val rejectionReason: String,
+    @SerialName("punch_time_utc") val punchTimeUtc: String
+)
+
+@Serializable
+data class TodayByShiftSiteDto(
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("site_name") val siteName: String,
+    @SerialName("shifts") val shifts: List<TodayByShiftGroupDto> = emptyList(),
+    @SerialName("rejected_punches") val rejectedPunches: List<TodayRejectedPunchDto> = emptyList()
+)
+
+@Serializable
+data class TodayByShiftResponseDto(
+    @SerialName("date") val date: String,
+    @SerialName("sites") val sites: List<TodayByShiftSiteDto> = emptyList()
+)
+
+@Serializable
+data class AdminSiteShiftDto(
+    @SerialName("id") val id: Int,
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean = false,
+    @SerialName("duty_minutes") val dutyMinutes: Int = 480,
+    @SerialName("ot_enabled") val otEnabled: Boolean = true,
+    @SerialName("ot_after_minutes") val otAfterMinutes: Int = 480,
+    @SerialName("early_entry_minutes") val earlyEntryMinutes: Int = 60,
+    @SerialName("late_entry_minutes") val lateEntryMinutes: Int = 120,
+    @SerialName("checkout_grace_minutes") val checkoutGraceMinutes: Int = 360,
+    @SerialName("is_active") val isActive: Boolean = true
+)
+
+@Serializable
+data class CreateShiftRequestDto(
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean,
+    @SerialName("duty_minutes") val dutyMinutes: Int,
+    @SerialName("ot_enabled") val otEnabled: Boolean,
+    @SerialName("ot_after_minutes") val otAfterMinutes: Int,
+    @SerialName("early_entry_minutes") val earlyEntryMinutes: Int = 60,
+    @SerialName("late_entry_minutes") val lateEntryMinutes: Int = 120,
+    @SerialName("checkout_grace_minutes") val checkoutGraceMinutes: Int = 360
+)
+
+@Serializable
+data class UpdateShiftRequestDto(
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean,
+    @SerialName("duty_minutes") val dutyMinutes: Int,
+    @SerialName("ot_enabled") val otEnabled: Boolean,
+    @SerialName("ot_after_minutes") val otAfterMinutes: Int,
+    @SerialName("early_entry_minutes") val earlyEntryMinutes: Int = 60,
+    @SerialName("late_entry_minutes") val lateEntryMinutes: Int = 120,
+    @SerialName("checkout_grace_minutes") val checkoutGraceMinutes: Int = 360
+)
+
+@Serializable
+data class ManpowerSiteDto(
+    @SerialName("office_id") val officeId: String,
+    @SerialName("name") val name: String
+)
+
+@Serializable
+data class ManpowerShiftRowDto(
+    @SerialName("shift_id") val shiftId: Int,
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean = false,
+    @SerialName("duty_minutes") val dutyMinutes: Int = 480,
+    @SerialName("ot_enabled") val otEnabled: Boolean = true,
+    @SerialName("required_count") val requiredCount: Int? = null,
+    @SerialName("effective_from") val effectiveFrom: String? = null
+)
+
+@Serializable
+data class ShiftPresetOptionDto(
+    @SerialName("name") val name: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("crosses_midnight") val crossesMidnight: Boolean = false,
+    @SerialName("ot_enabled") val otEnabled: Boolean = true,
+    @SerialName("configured") val configured: Boolean = false
+)
+
+@Serializable
+data class ManpowerPageResponseDto(
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("site_name") val siteName: String,
+    @SerialName("date") val date: String,
+    @SerialName("today") val today: String,
+    @SerialName("is_past_date") val isPastDate: Boolean = false,
+    @SerialName("available_presets") val availablePresets: List<ShiftPresetOptionDto> = emptyList(),
+    @SerialName("shifts") val shifts: List<ManpowerShiftRowDto> = emptyList()
+)
+
+@Serializable
+data class ManpowerEntryDto(
+    @SerialName("shift_id") val shiftId: Int? = null,
+    @SerialName("shift_name") val shiftName: String? = null,
+    @SerialName("required_count") val requiredCount: Int
+)
+
+@Serializable
+data class UpsertManpowerRequestDto(
+    @SerialName("site_code") val siteCode: String,
+    @SerialName("effective_from") val effectiveFrom: String,
+    @SerialName("entries") val entries: List<ManpowerEntryDto>
 )
 
 @Serializable
@@ -348,7 +564,8 @@ data class ProxyRosterEmployeeDto(
     @SerialName("photo_hash") val photoHash: String? = null,
     @SerialName("photo_version") val photoVersion: Int? = null,
     @SerialName("in_time") val inTime: String? = null,
-    @SerialName("out_time") val outTime: String? = null
+    @SerialName("out_time") val outTime: String? = null,
+    @SerialName("in_punch_uuid") val inPunchUuid: String? = null
 )
 
 @Serializable

@@ -40,6 +40,11 @@ object EntityMappers {
         } catch (_: Exception) {
             emptyList()
         }
+        val shiftsList = try {
+            json.decodeFromString<List<com.company.attendance.core.model.SiteShiftConfig>>(shiftsJson)
+        } catch (_: Exception) {
+            emptyList()
+        }
         return AppConfig(
             officeLat = officeLat,
             officeLng = officeLng,
@@ -50,6 +55,7 @@ object EntityMappers {
             matchThreshold = matchThreshold,
             lastFetchedAt = lastFetchedAt,
             assignedSites = sites,
+            shifts = shiftsList,
             minFramesPassing = minFramesPassing,
             maxFailedAttempts = maxFailedAttempts,
             cooldownSeconds = cooldownSeconds
@@ -59,6 +65,7 @@ object EntityMappers {
     fun AppConfig.toEntity(id: Int = 1): AppConfigEntity {
         val windowsJson = json.encodeToString(syncWindows)
         val sitesJson = json.encodeToString(assignedSites)
+        val shiftsJsonStr = json.encodeToString(shifts)
         return AppConfigEntity(
             id = id,
             officeLat = officeLat,
@@ -69,6 +76,7 @@ object EntityMappers {
             syncJitterMinutes = syncJitterMinutes,
             matchThreshold = matchThreshold,
             assignedSitesJson = sitesJson,
+            shiftsJson = shiftsJsonStr,
             minFramesPassing = minFramesPassing,
             maxFailedAttempts = maxFailedAttempts,
             cooldownSeconds = cooldownSeconds,
@@ -99,7 +107,12 @@ object EntityMappers {
             refPhotoHash = refPhotoHash,
             refPhotoVersion = refPhotoVersion,
             frameScores = frameScores,
-            matchScoreRaw = matchScoreRaw
+            matchScoreRaw = matchScoreRaw,
+            shiftId = shiftId,
+            shiftName = shiftName,
+            shiftDate = shiftDate,
+            syncError = syncError,
+            syncErrorCode = syncErrorCode
         )
     }
 
@@ -126,7 +139,12 @@ object EntityMappers {
             refPhotoHash = refPhotoHash,
             refPhotoVersion = refPhotoVersion,
             frameScores = frameScores,
-            matchScoreRaw = matchScoreRaw
+            matchScoreRaw = matchScoreRaw,
+            shiftId = shiftId,
+            shiftName = shiftName,
+            shiftDate = shiftDate,
+            syncError = syncError,
+            syncErrorCode = syncErrorCode
         )
     }
 
@@ -141,7 +159,9 @@ object EntityMappers {
             anchorLat = anchorLat,
             anchorLng = anchorLng,
             locationType = locationType,
-            shiftType = try { ShiftType.valueOf(shiftType) } catch (_: Exception) { ShiftType.GENERAL }
+            shiftType = try { ShiftType.valueOf(shiftType) } catch (_: Exception) { ShiftType.GENERAL },
+            shiftId = shiftId,
+            shiftName = shiftName ?: shiftType
         )
     }
 
@@ -156,7 +176,9 @@ object EntityMappers {
             anchorLat = anchorLat,
             anchorLng = anchorLng,
             locationType = locationType,
-            shiftType = shiftType.name
+            shiftType = shiftName ?: shiftType.name,
+            shiftId = shiftId,
+            shiftName = shiftName
         )
     }
 }

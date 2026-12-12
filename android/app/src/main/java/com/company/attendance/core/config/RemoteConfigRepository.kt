@@ -73,6 +73,23 @@ class RemoteConfigRepositoryImpl @Inject constructor(
                     )
                 } ?: emptyList()
 
+                val mappedShifts = dto.shifts?.map {
+                    com.company.attendance.core.model.SiteShiftConfig(
+                        shiftId = it.shiftId,
+                        siteCode = it.siteCode,
+                        name = it.name,
+                        startTime = it.startTime,
+                        endTime = it.endTime,
+                        crossesMidnight = it.crossesMidnight,
+                        dutyMinutes = it.dutyMinutes,
+                        otEnabled = it.otEnabled,
+                        otAfterMinutes = it.otAfterMinutes,
+                        earlyEntryMinutes = it.earlyEntryMinutes,
+                        lateEntryMinutes = it.lateEntryMinutes,
+                        checkoutGraceMinutes = it.checkoutGraceMinutes
+                    )
+                } ?: emptyList()
+
                 val entity = AppConfigEntity(
                     id = 1,
                     officeLat = dto.officeLat,
@@ -83,6 +100,7 @@ class RemoteConfigRepositoryImpl @Inject constructor(
                     syncJitterMinutes = dto.syncJitterMinutes,
                     matchThreshold = dto.matchThreshold,
                     assignedSitesJson = json.encodeToString(mappedSites),
+                    shiftsJson = json.encodeToString(mappedShifts),
                     minFramesPassing = dto.minFramesPassing ?: 2,
                     maxFailedAttempts = dto.maxFailedAttempts ?: 3,
                     cooldownSeconds = dto.cooldownSeconds ?: 60,

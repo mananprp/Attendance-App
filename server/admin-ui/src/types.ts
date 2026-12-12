@@ -21,6 +21,145 @@ export interface AdminSite {
   created_by?: string;
   required_manpower?: number | null;
   current_manpower?: number;
+  supervisors?: { user_id: string; name: string }[];
+}
+
+export interface SupervisorCandidate {
+  user_id: string;
+  name: string;
+  role: string;
+}
+
+export interface SiteShiftDto {
+  id: number;
+  site_code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  duty_minutes: number;
+  ot_enabled: boolean;
+  ot_after_minutes: number;
+  early_entry_minutes: number;
+  late_entry_minutes: number;
+  checkout_grace_minutes: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ManpowerShiftRow {
+  shift_id: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  duty_minutes: number;
+  ot_enabled: boolean;
+  approved_count: number | null;
+  required_count: number | null;
+  effective_from: string | null;
+  updated_by: string | null;
+  updated_by_name: string | null;
+  updated_at: string | null;
+}
+
+export interface ShiftPresetOption {
+  name: string;
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  ot_enabled: boolean;
+  configured: boolean;
+}
+
+export interface ManpowerPageResponse {
+  site_code: string;
+  site_name: string;
+  date: string;
+  today: string;
+  is_past_date: boolean;
+  available_presets?: ShiftPresetOption[];
+  shifts: ManpowerShiftRow[];
+}
+
+export interface ManpowerHistoryRow {
+  id: number;
+  shift_id: number;
+  shift_name: string;
+  effective_from: string;
+  approved_count: number;
+  required_count: number;
+  updated_by: string | null;
+  updated_by_name: string | null;
+  updated_at: string;
+}
+
+export interface ShortageReportRow {
+  site_name: string;
+  site_code: string;
+  shift_id: number;
+  shift_name: string;
+  start_time: string;
+  end_time: string;
+  approved: number | null;
+  required: number | null;
+  marked: number;
+  shortage: number;
+  flag: 'UPCOMING' | 'GREEN' | 'YELLOW' | 'RED';
+}
+
+export interface ShortageReportResponse {
+  date: string;
+  rows: ShortageReportRow[];
+}
+
+export interface TodayByShiftRecord {
+  user_id: string;
+  user_name: string;
+  role: string;
+  in_punch_uuid: string | null;
+  in_time_utc: string | null;
+  out_time_utc: string | null;
+  location_type: string;
+  method: string;
+  ot_minutes: number;
+  status: string;
+}
+
+export interface TodayByShiftGroup {
+  shift_id: number | null;
+  shift_name: string;
+  start_time: string | null;
+  end_time: string | null;
+  ot_enabled: boolean;
+  records: TodayByShiftRecord[];
+}
+
+export interface TodayRejectedPunch {
+  id: number;
+  punch_uuid: string;
+  user_id: string;
+  user_name: string;
+  shift_id: number | null;
+  shift_name: string | null;
+  type: string;
+  method: string;
+  rejection_code: string;
+  rejection_reason: string;
+  punch_time_utc: string;
+}
+
+export interface TodayByShiftSite {
+  site_code: string;
+  site_name: string;
+  shifts: TodayByShiftGroup[];
+  rejected_punches: TodayRejectedPunch[];
+}
+
+export interface TodayByShiftResponse {
+  date: string;
+  sites: TodayByShiftSite[];
 }
 
 export interface AdminPunch {
@@ -172,10 +311,28 @@ export interface ManpowerDailySiteRow {
   estimated: boolean;
 }
 
+export interface ManpowerDailyShiftRow {
+  site_code: string;
+  site_name: string;
+  shift_id: number | null;
+  shift_name: string;
+  start_time: string | null;
+  end_time: string | null;
+  required: number | null;
+  present: number;
+  complete: number;
+  missed_punch: number;
+  absent: number;
+  shortfall: number;
+  coverage_pct: number | null;
+  total_hours: number;
+}
+
 export interface ManpowerDailyReport {
   date: string;
   global: ManpowerDailySiteRow;
   sites: ManpowerDailySiteRow[];
+  shift_rows?: ManpowerDailyShiftRow[];
 }
 
 export interface ManpowerSiteEmployeeRow {
@@ -211,7 +368,7 @@ export interface ManpowerSummaryReport {
   by_site: ManpowerSummaryBucket[];
 }
 
-export type AdminTab = 'punches' | 'users' | 'sites' | 'tracking' | 'audit' | 'settings';
+export type AdminTab = 'punches' | 'manpower' | 'users' | 'sites' | 'tracking' | 'audit' | 'settings';
 
 export interface PermissionDefinition {
   key: string;
@@ -226,6 +383,7 @@ export interface RoleDto {
   description: string | null;
   is_system: boolean;
   capture_evidence: boolean;
+  counts_towards_manpower: boolean;
   permissions: string[];
   user_count: number;
   created_at: string;

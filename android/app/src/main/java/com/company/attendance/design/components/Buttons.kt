@@ -250,3 +250,34 @@ fun AttendanceTextButton(
         )
     }
 }
+
+/**
+ * Compact outlined pill button for inline/preset actions (e.g. Apply Preset, Retry).
+ */
+@Composable
+fun AppCompactButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    borderColor: Color = AppBorder,
+    contentColor: Color = AppAccent
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(40.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(AppDimensions.ButtonCornerRadius),
+        border = BorderStroke(AppDimensions.ButtonBorderWidth, if (enabled) borderColor else AppDisabled),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = contentColor,
+            disabledContentColor = AppDisabledText
+        ),
+        contentPadding = PaddingValues(horizontal = AppDimensions.Spacing14)
+    ) {
+        Text(
+            text = text,
+            style = AppTypographyTokens.CaptionMedium.copy(fontWeight = FontWeight.SemiBold)
+        )
+    }
+}

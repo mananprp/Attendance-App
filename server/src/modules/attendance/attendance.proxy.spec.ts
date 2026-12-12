@@ -129,32 +129,34 @@ describe('AttendanceService - Proxy Attendance & Site Resolution', () => {
     );
   });
 
-  it('throws 403 when supervisor submits proxy punch for employee in another site', async () => {
+  it('returns REJECTED with FORBIDDEN_SITE when supervisor submits proxy punch for employee in another site', async () => {
     userRepo.findOne.mockResolvedValue({ userId: 'EMP99', siteCode: 'SITE_B', status: UserStatus.ACTIVE });
-    await expect(
-      service.syncProxyPunches(supervisor, [
-        {
-          punch_uuid: '550e8400-e29b-41d4-a716-446655440001',
-          user_id: 'EMP99',
-          target_user_id: 'EMP99',
-          site_code: 'SITE_A',
-          date_local: '2026-12-08',
-          type: PunchType.IN,
-          punch_time_utc: '2026-12-08T04:00:00.000Z',
-          time_source: TimeSource.NTP,
-          time_unverified: false,
-          latitude: 28.6,
-          longitude: 77.2,
-          distance_m: 10,
-          match_score: 0.9,
-          marker_latitude: 28.6,
-          marker_longitude: 77.2,
-        },
-      ]),
-    ).rejects.toThrow(ForbiddenException);
+    const res = await service.syncProxyPunches(supervisor, [
+      {
+        punch_uuid: '550e8400-e29b-41d4-a716-446655440001',
+        user_id: 'EMP99',
+        target_user_id: 'EMP99',
+        site_code: 'SITE_A',
+        date_local: '2026-12-08',
+        type: PunchType.IN,
+        punch_time_utc: '2026-12-08T04:00:00.000Z',
+        time_source: TimeSource.NTP,
+        time_unverified: false,
+        latitude: 28.6,
+        longitude: 77.2,
+        distance_m: 10,
+        match_score: 0.9,
+        marker_latitude: 28.6,
+        marker_longitude: 77.2,
+      },
+    ]);
+    expect(res.results[0]).toMatchObject({
+      status: 'REJECTED',
+      code: 'FORBIDDEN_SITE',
+    });
   });
 
-  it('accepts valid proxy punch, sets SUPERVISOR method, PROXY_PUNCH flag, and day siteCode', async () => {
+  it('accepts valid proxy punch, sets SUPERVISOR method and day siteCode without PROXY_PUNCH flag', async () => {
     userRepo.findOne.mockResolvedValue({ userId: 'EMP02', siteCode: 'SITE_A', status: UserStatus.ACTIVE });
     officeRepo.findOne.mockResolvedValue({
       officeId: 'SITE_A',
@@ -207,7 +209,6 @@ describe('AttendanceService - Proxy Attendance & Site Resolution', () => {
         method: PunchMethod.SUPERVISOR,
         markedByUserId: 'SUP01',
         siteCode: 'SITE_A',
-        reviewFlags: expect.stringContaining('PROXY_PUNCH'),
       }),
     );
     expect(dayRepo.save).toHaveBeenCalledWith(

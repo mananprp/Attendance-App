@@ -106,6 +106,7 @@ class ForcedSignOutCoordinator @Inject constructor(
                 // 1. Sync pending self & proxy punches
                 runCatching { syncScheduler.triggerSyncNow() }
                 val pendingProxy = runCatching { punchDao.getPendingProxyPunches() }.getOrDefault(emptyList())
+                    .filter { !it.siteCode.isNullOrBlank() }
                 if (pendingProxy.isNotEmpty() && tokenStorage.hasPermission("attendance.mark_others")) {
                     runCatching {
                         val dtoItems = pendingProxy.map { p ->
@@ -113,7 +114,7 @@ class ForcedSignOutCoordinator @Inject constructor(
                                 punchUuid = p.punchUuid,
                                 userId = p.userId,
                                 targetUserId = p.userId,
-                                siteCode = p.siteCode ?: tokenStorage.getSiteCode(),
+                                siteCode = p.siteCode!!,
                                 dateLocal = p.dateLocal,
                                 type = p.type,
                                 punchTimeUtc = java.time.Instant.ofEpochMilli(p.punchTimeUtc).toString(),
@@ -140,9 +141,23 @@ class ForcedSignOutCoordinator @Inject constructor(
                             com.company.attendance.core.network.model.ProxySyncBatchRequestDto(dtoItems)
                         )
                         if (resp.isSuccessful && resp.body() != null) {
-                            val synced = resp.body()!!.results
-                                .filter { it.status.equals("ACCEPTED", true) || it.status.equals("DUPLICATE", true) }
-                                .map { it.punchUuid }
+                            val byUuid = pendingProxy.associateBy { it.punchUuid }
+                            val synced = mutableListOf<String>()
+                            for (res in resp.body()!!.results) {
+                                if (res.status.equals("ACCEPTED", true) || res.status.equals("DUPLICATE", true)) {
+                                    synced.add(res.punchUuid)
+                                } else if (res.status.equals("REJECTED", true)) {
+                                    val prev = byUuid[res.punchUuid]?.syncAttempts ?: 0
+                                    val retryable = com.company.attendance.sync.worker.ProxySyncClassifier.isRetryableRejection(res.code)
+                                    punchDao.updateSyncFailure(
+                                        punchUuid = res.punchUuid,
+                                        status = if (retryable) "FAILED" else "REJECTED",
+                                        attempts = prev + 1,
+                                        error = res.reason,
+                                        errorCode = res.code
+                                    )
+                                }
+                            }
                             if (synced.isNotEmpty()) punchDao.markPunchesSynced(synced)
                         }
                     }

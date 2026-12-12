@@ -15,6 +15,18 @@ export class PunchSyncResultDto {
 
   @ApiProperty({ example: null, nullable: true })
   reason: string | null;
+
+  @ApiProperty({ example: 'LOW_SCORE', nullable: true, required: false })
+  code?: string | null;
+
+  @ApiProperty({ example: 1, nullable: true, required: false })
+  shift_id?: number | null;
+
+  @ApiProperty({ example: 'A', nullable: true, required: false })
+  shift_name?: string | null;
+
+  @ApiProperty({ example: '2026-12-10', nullable: true, required: false })
+  shift_date?: string | null;
 }
 
 export class SyncBatchResponseDto {

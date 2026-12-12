@@ -144,6 +144,14 @@ class LoginViewModel @Inject constructor(
 
                     // 1. Save session in EncryptedSharedPreferences
                     tokenStorage.saveSession(userSession)
+                    if (userSession.hasPermission("attendance.mark_others")) {
+                        runCatching {
+                            com.company.attendance.sync.worker.ProxyRosterSyncWorker.enqueueOneTime(context)
+                            com.company.attendance.sync.worker.ProxyRosterSyncWorker.schedulePeriodic(context)
+                        }
+                    } else {
+                        com.company.attendance.sync.worker.ProxyRosterSyncWorker.cancel(context)
+                    }
 
                     // Warm up location monitor asynchronously
                     locationMonitor?.warmUp()

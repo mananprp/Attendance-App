@@ -4,10 +4,13 @@ import android.content.Context
 import app.cash.turbine.test
 import com.company.attendance.core.config.RemoteConfigRepository
 import com.company.attendance.core.database.dao.ProxyRosterDao
+import com.company.attendance.core.database.dao.PunchDao
+import com.company.attendance.core.database.dao.PunchEvidenceDao
 import com.company.attendance.core.database.entity.ProxyRosterEmployeeEntity
 import com.company.attendance.core.interfaces.FaceVerifier
 import com.company.attendance.core.interfaces.GeofenceResult
 import com.company.attendance.core.interfaces.LocationChecker
+import com.company.attendance.core.interfaces.TrustedTimeProvider
 import com.company.attendance.core.model.AppConfig
 import com.company.attendance.core.model.OfficeSite
 import com.company.attendance.core.model.PunchType
@@ -53,6 +56,9 @@ class ProxySyncAndCacheTest {
     private val remoteConfigRepository: RemoteConfigRepository = mockk(relaxed = true)
     private val locationChecker: LocationChecker = mockk(relaxed = true)
     private val punchAttemptGuard: PunchAttemptGuard = mockk(relaxed = true)
+    private val punchDao: PunchDao = mockk(relaxed = true)
+    private val punchEvidenceDao: PunchEvidenceDao = mockk(relaxed = true)
+    private val trustedTimeProvider: TrustedTimeProvider = mockk(relaxed = true)
 
     @Before
     fun setUp() {
@@ -61,6 +67,11 @@ class ProxySyncAndCacheTest {
         every { tokenStorage.hasPermission("attendance.mark_others") } returns true
         every { tokenStorage.getUserId() } returns "SUP001"
         every { punchAttemptGuard.checkCooldown(any()) } returns CooldownStatus(isBlocked = false, remainingSeconds = 0)
+        every { punchDao.observeRejectedProxyPunches() } returns flowOf(emptyList())
+        every { punchDao.observeCappedFailedProxyPunches() } returns flowOf(emptyList())
+        every { punchDao.observeTodayPendingProxyPunches(any()) } returns flowOf(emptyList())
+        every { punchEvidenceDao.observePendingCount() } returns flowOf(0)
+        io.mockk.coEvery { trustedTimeProvider.getOfficeLocalDate() } returns java.time.LocalDate.of(2026, 12, 9)
         coEvery { remoteConfigRepository.getConfig() } returns AppConfig(
             officeLat = 28.5,
             officeLng = 77.2,
@@ -90,7 +101,8 @@ class ProxySyncAndCacheTest {
             okHttpClient = okHttpClient,
             faceVerifier = faceVerifier,
             tokenStorage = tokenStorage,
-            remoteConfigRepository = remoteConfigRepository
+            remoteConfigRepository = remoteConfigRepository,
+            trustedTimeProvider = trustedTimeProvider
         )
 
         repo.syncAllAccessibleSites()
@@ -105,11 +117,16 @@ class ProxySyncAndCacheTest {
         coEvery { repo.syncRosterForSite("SITE_A") } returns Result.success(emptyList())
 
         val vm = ProxyMarkAttendanceViewModel(
+            context = context,
             tokenStorage = tokenStorage,
             remoteConfigRepository = remoteConfigRepository,
             proxyRosterCacheRepository = repo,
             locationChecker = locationChecker,
-            punchAttemptGuard = punchAttemptGuard
+            punchAttemptGuard = punchAttemptGuard,
+            punchDao = punchDao,
+            punchEvidenceDao = punchEvidenceDao,
+            trustedTimeProvider = trustedTimeProvider,
+            apiService = mockk(relaxed = true)
         )
         advanceUntilIdle()
 
@@ -142,11 +159,16 @@ class ProxySyncAndCacheTest {
         coEvery { locationChecker.checkGeofence(28.5, 77.2, 200) } returns GeofenceResult.Inside(12f, 28.5, 77.2)
 
         val vm = ProxyMarkAttendanceViewModel(
+            context = context,
             tokenStorage = tokenStorage,
             remoteConfigRepository = remoteConfigRepository,
             proxyRosterCacheRepository = repo,
             locationChecker = locationChecker,
-            punchAttemptGuard = punchAttemptGuard
+            punchAttemptGuard = punchAttemptGuard,
+            punchDao = punchDao,
+            punchEvidenceDao = punchEvidenceDao,
+            trustedTimeProvider = trustedTimeProvider,
+            apiService = mockk(relaxed = true)
         )
         advanceUntilIdle()
 
@@ -181,18 +203,24 @@ class ProxySyncAndCacheTest {
     }
 
     @Test
-    fun `tapping employee outside site geofence shows Outside site area error`() = runTest {
+    fun `tapping employee outside site geofence shows Outside site area error when not roaming`() = runTest {
+        every { tokenStorage.canRoamingPunch() } returns false
         val repo = mockk<ProxyRosterCacheRepository>(relaxed = true)
         every { repo.observeRosterForSite("SITE_A") } returns flowOf(emptyList())
         coEvery { repo.syncRosterForSite("SITE_A") } returns Result.success(emptyList())
         coEvery { locationChecker.checkGeofence(28.5, 77.2, 200) } returns GeofenceResult.Outside(350f, 200, 28.6, 77.3)
 
         val vm = ProxyMarkAttendanceViewModel(
+            context = context,
             tokenStorage = tokenStorage,
             remoteConfigRepository = remoteConfigRepository,
             proxyRosterCacheRepository = repo,
             locationChecker = locationChecker,
-            punchAttemptGuard = punchAttemptGuard
+            punchAttemptGuard = punchAttemptGuard,
+            punchDao = punchDao,
+            punchEvidenceDao = punchEvidenceDao,
+            trustedTimeProvider = trustedTimeProvider,
+            apiService = mockk(relaxed = true)
         )
         advanceUntilIdle()
 
@@ -215,5 +243,142 @@ class ProxySyncAndCacheTest {
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.bannerMessage?.startsWith("Outside site area") == true)
+    }
+
+    @Test
+    fun `tapping employee outside site geofence auto-detects NEW_LOCATION when roaming is permitted`() = runTest {
+        every { tokenStorage.canRoamingPunch() } returns true
+        val repo = mockk<ProxyRosterCacheRepository>(relaxed = true)
+        every { repo.observeRosterForSite("SITE_A") } returns flowOf(emptyList())
+        coEvery { repo.syncRosterForSite("SITE_A") } returns Result.success(emptyList())
+        coEvery { locationChecker.checkGeofence(28.5, 77.2, 200) } returns GeofenceResult.Outside(350f, 200, 28.6, 77.3)
+
+        val vm = ProxyMarkAttendanceViewModel(
+            context = context,
+            tokenStorage = tokenStorage,
+            remoteConfigRepository = remoteConfigRepository,
+            proxyRosterCacheRepository = repo,
+            locationChecker = locationChecker,
+            punchAttemptGuard = punchAttemptGuard,
+            punchDao = punchDao,
+            punchEvidenceDao = punchEvidenceDao,
+            trustedTimeProvider = trustedTimeProvider,
+            apiService = mockk(relaxed = true)
+        )
+        advanceUntilIdle()
+
+        val emp = ProxyRosterEmployeeEntity(
+            userId = "EMP103",
+            displayName = "Vikram",
+            siteCode = "SITE_A",
+            hasPhoto = true,
+            photoHash = "h1",
+            photoVersion = 1,
+            embedding = byteArrayOf(1, 2, 3, 4),
+            photoPath = "/tmp/vikram.jpg",
+            inTimeUtc = null,
+            outTimeUtc = null,
+            lastAccessedAt = 1L,
+            updatedAt = 1L
+        )
+
+        vm.navigationEvents.test {
+            vm.onEmployeeClicked(emp)
+            advanceUntilIdle()
+            val ev = awaitItem() as ProxyMarkNavigationEvent.LaunchProxyCapture
+            assertEquals("NEW_LOCATION", ev.locationType)
+        }
+    }
+
+    @Test
+    fun `stale cached IN and OUT from yesterday automatically resets at midnight offline`() = runTest {
+        val repo = mockk<ProxyRosterCacheRepository>(relaxed = true)
+        every { repo.observeRosterForSite("SITE_A") } returns flowOf(emptyList())
+        coEvery { repo.syncRosterForSite("SITE_A") } returns Result.success(emptyList())
+        coEvery { locationChecker.checkGeofence(28.5, 77.2, 200) } returns GeofenceResult.Inside(10f, 28.5, 77.2)
+
+        val vm = ProxyMarkAttendanceViewModel(
+            context = context,
+            tokenStorage = tokenStorage,
+            remoteConfigRepository = remoteConfigRepository,
+            proxyRosterCacheRepository = repo,
+            locationChecker = locationChecker,
+            punchAttemptGuard = punchAttemptGuard,
+            punchDao = punchDao,
+            punchEvidenceDao = punchEvidenceDao,
+            trustedTimeProvider = trustedTimeProvider,
+            apiService = mockk(relaxed = true)
+        )
+        advanceUntilIdle()
+
+        val yesterdayEmp = ProxyRosterEmployeeEntity(
+            userId = "EMP104",
+            displayName = "Meera",
+            siteCode = "SITE_A",
+            hasPhoto = true,
+            photoHash = "h1",
+            photoVersion = 1,
+            embedding = byteArrayOf(1, 2, 3, 4),
+            photoPath = "/tmp/meera.jpg",
+            inTimeUtc = "2026-12-08T04:00:00Z",
+            outTimeUtc = "2026-12-08T13:00:00Z",
+            statusDateLocal = "2026-12-08",
+            lastAccessedAt = 1L,
+            updatedAt = 1L
+        )
+
+        vm.navigationEvents.test {
+            vm.onEmployeeClicked(yesterdayEmp)
+            advanceUntilIdle()
+            val ev = awaitItem() as ProxyMarkNavigationEvent.LaunchProxyCapture
+            assertEquals(PunchType.IN, ev.punchType)
+            assertEquals("EMP104", ev.targetUserId)
+        }
+    }
+
+    @Test
+    fun `tapping completed employee emits LaunchProxyCapture with OUT so supervisor can update checkout`() = runTest {
+        val repo = mockk<ProxyRosterCacheRepository>(relaxed = true)
+        every { repo.observeRosterForSite("SITE_A") } returns flowOf(emptyList())
+        coEvery { repo.syncRosterForSite("SITE_A") } returns Result.success(emptyList())
+        coEvery { locationChecker.checkGeofence(28.5, 77.2, 200) } returns GeofenceResult.Inside(10f, 28.5, 77.2)
+
+        val vm = ProxyMarkAttendanceViewModel(
+            context = context,
+            tokenStorage = tokenStorage,
+            remoteConfigRepository = remoteConfigRepository,
+            proxyRosterCacheRepository = repo,
+            locationChecker = locationChecker,
+            punchAttemptGuard = punchAttemptGuard,
+            punchDao = punchDao,
+            punchEvidenceDao = punchEvidenceDao,
+            trustedTimeProvider = trustedTimeProvider,
+            apiService = mockk(relaxed = true)
+        )
+        advanceUntilIdle()
+
+        val completedEmp = ProxyRosterEmployeeEntity(
+            userId = "EMP105",
+            displayName = "Rohan",
+            siteCode = "SITE_A",
+            hasPhoto = true,
+            photoHash = "h1",
+            photoVersion = 1,
+            embedding = byteArrayOf(1, 2, 3, 4),
+            photoPath = "/tmp/rohan.jpg",
+            inTimeUtc = "2026-12-09T03:30:00Z",
+            outTimeUtc = "2026-12-09T12:00:00Z",
+            statusDateLocal = "2026-12-09",
+            lastAccessedAt = 1L,
+            updatedAt = 1L
+        )
+
+        vm.navigationEvents.test {
+            vm.onEmployeeClicked(completedEmp)
+            advanceUntilIdle()
+            val ev = awaitItem() as ProxyMarkNavigationEvent.LaunchProxyCapture
+            assertEquals(PunchType.OUT, ev.punchType)
+            assertEquals("EMP105", ev.targetUserId)
+        }
     }
 }

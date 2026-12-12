@@ -40,6 +40,12 @@ data class DaySummaryEntity(
     val locationType: String = "OFFICE", // OFFICE, NEW_LOCATION
 
     @ColumnInfo(name = "shift_type")
-    val shiftType: String = "GENERAL" // GENERAL, EVENING, NIGHT
+    val shiftType: String = "GENERAL", // GENERAL, EVENING, NIGHT or dynamic shift name
+
+    @ColumnInfo(name = "shift_id")
+    val shiftId: Int? = null,
+
+    @ColumnInfo(name = "shift_name")
+    val shiftName: String? = null
 )
 

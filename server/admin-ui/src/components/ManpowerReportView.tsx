@@ -111,7 +111,7 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Controls */}
-      <div className="card">
+      <div className="card" style={{ padding: '18px 22px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -157,27 +157,29 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  api.downloadReportCsv(
-                    `/admin/reports/manpower/daily?date=${encodeURIComponent(dailyReport?.date || selectedDate)}${siteCodesQuery}&format=csv`,
-                    `manpower_daily_${dailyReport?.date || selectedDate}.csv`,
-                  )
-                }
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const scope =
+                    selectedSiteCodes.length === 1
+                      ? selectedSiteCodes[0]
+                      : selectedSiteCodes.length > 1
+                        ? 'multi'
+                        : 'global';
+                  if (periodMode === 'day') {
+                    const dt = dailyReport?.date || selectedDate;
+                    api.downloadReportCsv(
+                      `/admin/reports/manpower/daily?date=${encodeURIComponent(dt)}${siteCodesQuery}&format=xlsx`,
+                      `manpower_daily_${scope}_${dt}.xlsx`,
+                    );
+                  } else {
+                    api.downloadReportCsv(
+                      `/admin/reports/manpower/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&group_by=${groupBy}${siteCodesQuery}&format=xlsx`,
+                      `manpower_range_${scope}_${from}_${to}.xlsx`,
+                    );
+                  }
+                }}
               >
-                <Download size={14} /> Daily CSV
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  api.downloadReportCsv(
-                    `/admin/reports/manpower/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&group_by=${groupBy}${siteCodesQuery}&format=csv`,
-                    `manpower_summary_${from}_${to}.csv`,
-                  )
-                }
-              >
-                <Download size={14} /> Summary CSV
+                <Download size={14} /> Download Excel (.xlsx)
               </button>
               <button type="button" onClick={loadReports} className="btn btn-secondary btn-sm">
                 <RefreshCw size={14} /> Refresh
@@ -218,22 +220,22 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
 
       {/* Global Summary Cards */}
       {dailyReport && (
-        <div className="stats-grid">
-          <div className="stat-card" title="Sum of required_manpower across selected sites">
+        <div className="stats-grid" style={{ marginBottom: 0 }}>
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }} title="Supervisor-requested headcount allocation (independent of attendance)">
             <div className="stat-value">{dailyReport.global.required ?? '—'}</div>
-            <div className="stat-label">Required ({dailyReport.date})</div>
+            <div className="stat-label">Required Allocation ({dailyReport.date})</div>
           </div>
-          <div className="stat-card" title="Active employees with at least an IN punch">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }} title="Active employees with at least an IN punch">
             <div className="stat-value">{dailyReport.global.present}</div>
             <div className="stat-label">Present</div>
           </div>
-          <div className="stat-card" title="Present / Required">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }} title="Present / Required">
             <div className="stat-value">
               {dailyReport.global.coverage_pct != null ? `${dailyReport.global.coverage_pct}%` : '—'}
             </div>
             <div className="stat-label">Coverage %</div>
           </div>
-          <div className="stat-card" title="max(0, Required - Present)">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }} title="max(0, Required - Present)">
             <div
               className="stat-value"
               style={{ color: dailyReport.global.shortfall > 0 ? 'var(--error)' : undefined }}
@@ -242,7 +244,7 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
             </div>
             <div className="stat-label">Shortfall</div>
           </div>
-          <div className="stat-card" title="Sum of (OUT - IN) on complete days">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }} title="Sum of (OUT - IN) on complete days">
             <div className="stat-value">{dailyReport.global.total_hours.toFixed(1)}h</div>
             <div className="stat-label">Total Hours</div>
           </div>
@@ -251,7 +253,7 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
 
       {/* Trend Chart */}
       {summaryReport && summaryReport.global.length > 0 && (
-        <div className="card">
+        <div className="card" style={{ padding: '20px 24px' }}>
           <h3 style={{ margin: '0 0 12px', fontSize: '0.95rem', fontWeight: 700 }}>
             Manpower Trend ({from} to {to})
           </h3>
@@ -259,36 +261,35 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
         </div>
       )}
 
-      {/* Per-Site Table */}
+      {/* Shift-by-Shift Table */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (
           <div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading manpower report...</div>
-        ) : !dailyReport || dailyReport.sites.length === 0 ? (
-          <div style={{ padding: 24, color: 'var(--text-secondary)' }}>No sites in scope.</div>
+        ) : !dailyReport || (dailyReport.shift_rows?.length ?? 0) === 0 ? (
+          <div style={{ padding: 24, color: 'var(--text-secondary)' }}>No shift manpower data in scope.</div>
         ) : (
           <div className="table-container">
             <table className="table">
               <thead>
                 <tr>
                   <th>Site</th>
+                  <th>Shift</th>
                   <th>Required</th>
-                  <th>Assigned</th>
                   <th>Present</th>
                   <th>Absent</th>
                   <th>Missed</th>
                   <th>Shortfall</th>
                   <th>Coverage</th>
-                  <th>Shifts (G / E / N)</th>
                   <th>Hours</th>
                 </tr>
               </thead>
               <tbody>
-                {dailyReport.sites.map((row) => {
+                {(dailyReport.shift_rows || []).map((row) => {
                   const isUnderstaffed = row.shortfall > 0;
                   const pct = row.coverage_pct ?? 0;
                   return (
                     <tr
-                      key={row.site_code}
+                      key={`${row.site_code}_${row.shift_id ?? row.shift_name}`}
                       onClick={() => openDrilldown(row.site_code, row.site_name)}
                       style={{
                         cursor: 'pointer',
@@ -297,30 +298,20 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
                       title="Click to inspect site employees for this date"
                     >
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ fontWeight: 700 }}>{row.site_name}</span>
-                          {row.estimated && (
-                            <span
-                              style={{
-                                fontSize: '0.7rem',
-                                padding: '2px 6px',
-                                borderRadius: 6,
-                                background: '#fef3c7',
-                                color: '#92400e',
-                                fontWeight: 600,
-                              }}
-                              title="No snapshot recorded for this date; using current site configuration"
-                            >
-                              Estimated
-                            </span>
-                          )}
-                        </div>
+                        <div style={{ fontWeight: 700 }}>{row.site_name}</div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                           {row.site_code}
                         </div>
                       </td>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{row.shift_name}</div>
+                        {row.start_time && row.end_time && (
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                            {row.shift_name.toLowerCase() === 'additional' ? 'Anytime' : `${row.start_time} – ${row.end_time}`}
+                          </div>
+                        )}
+                      </td>
                       <td>{row.required ?? '—'}</td>
-                      <td>{row.assigned}</td>
                       <td style={{ fontWeight: 700 }}>{row.present}</td>
                       <td>{row.absent}</td>
                       <td>{row.missed_punch}</td>
@@ -344,9 +335,6 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
                         ) : (
                           '—'
                         )}
-                      </td>
-                      <td style={{ fontSize: '0.8rem' }}>
-                        {row.present_by_shift.GENERAL} / {row.present_by_shift.EVENING} / {row.present_by_shift.NIGHT}
                       </td>
                       <td>{row.total_hours.toFixed(1)}h</td>
                     </tr>

@@ -8,6 +8,7 @@ import {
   UserSiteEntity,
   OfficeConfigEntity,
   EvidenceAccessLogEntity,
+  SiteSupervisorEntity,
 } from '../../database/entities';
 import { TrackingService } from './tracking.service';
 import { TrackingController } from './tracking.controller';
@@ -22,6 +23,7 @@ import { TrackingController } from './tracking.controller';
       UserSiteEntity,
       OfficeConfigEntity,
       EvidenceAccessLogEntity,
+      SiteSupervisorEntity,
     ]),
   ],
   controllers: [TrackingController],

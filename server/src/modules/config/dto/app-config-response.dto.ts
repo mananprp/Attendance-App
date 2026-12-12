@@ -17,6 +17,44 @@ export class OfficeSiteDto {
   radius_m: number;
 }
 
+export class SiteShiftConfigDto {
+  @ApiProperty({ example: 1 })
+  shift_id: number;
+
+  @ApiProperty({ example: 'SITE_01' })
+  site_code: string;
+
+  @ApiProperty({ example: 'A' })
+  name: string;
+
+  @ApiProperty({ example: '06:00' })
+  start_time: string;
+
+  @ApiProperty({ example: '14:00' })
+  end_time: string;
+
+  @ApiProperty({ example: false })
+  crosses_midnight: boolean;
+
+  @ApiProperty({ example: 480 })
+  duty_minutes: number;
+
+  @ApiProperty({ example: true })
+  ot_enabled: boolean;
+
+  @ApiProperty({ example: 480 })
+  ot_after_minutes: number;
+
+  @ApiProperty({ example: 60 })
+  early_entry_minutes: number;
+
+  @ApiProperty({ example: 120 })
+  late_entry_minutes: number;
+
+  @ApiProperty({ example: 360 })
+  checkout_grace_minutes: number;
+}
+
 export class AppConfigResponseDto {
   @ApiProperty({ example: 28.613939, description: 'Office latitude' })
   office_lat: number;
@@ -90,6 +128,14 @@ export class AppConfigResponseDto {
   proxy_min_dominant_face_ratio?: number;
 
   @ApiProperty({
+    example: '1.2.1',
+    description: 'Minimum app version required for punches made after effective_from (empty/null = disabled)',
+    required: false,
+    nullable: true,
+  })
+  min_app_version_for_punch?: string | null;
+
+  @ApiProperty({
     example: 3,
     description: 'Maximum consecutive failed match attempts before cooldown',
     required: false,
@@ -111,6 +157,13 @@ export class AppConfigResponseDto {
     required: false,
   })
   assigned_sites?: OfficeSiteDto[];
+
+  @ApiProperty({
+    type: [SiteShiftConfigDto],
+    description: 'Active shifts for the user assigned sites',
+    required: false,
+  })
+  shifts?: SiteShiftConfigDto[];
 }
 
 export class AppVersionResponseDto {

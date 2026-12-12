@@ -1,7 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNumber, IsOptional, IsInt, Min, Max } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsInt, Min, Max, Matches, IsArray, ArrayMaxSize } from 'class-validator';
 
 export class UpdateSiteDto {
+  @ApiPropertyOptional({ example: 'SITE_NOIDA_01', description: 'New site code (Admins and Super Admins only)' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{2,64}$/, { message: 'office_id must be 2-64 alphanumeric characters, underscores, or hyphens' })
+  office_id?: string;
+
   @ApiPropertyOptional({ example: 'Noida Branch (Renamed)', description: 'Display name of the office site' })
   @IsOptional()
   @IsString()
@@ -39,4 +45,11 @@ export class UpdateSiteDto {
   @IsInt()
   @Min(0)
   required_manpower?: number | null;
+
+  @ApiPropertyOptional({ example: ['EMP1002'], description: 'Supervisor user IDs (at most 2)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  supervisor_ids?: string[];
 }

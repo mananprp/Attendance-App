@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../api';
-import { AdminSite } from '../types';
+import { AdminSite, SupervisorCandidate } from '../types';
 import {
   Building2,
   Plus,
@@ -13,6 +13,7 @@ import {
   Power,
   AlertTriangle,
   CheckCircle,
+  Search,
 } from 'lucide-react';
 
 interface SitesViewProps {
@@ -41,22 +42,62 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
   const [newLongitude, setNewLongitude] = useState('');
   const [newRadiusM, setNewRadiusM] = useState('100');
   const [newRequiredManpower, setNewRequiredManpower] = useState('');
+  const [newSupervisor1, setNewSupervisor1] = useState('');
+  const [newSupervisor2, setNewSupervisor2] = useState('');
   const [creating, setCreating] = useState(false);
   const [gettingLocation, setGettingLocation] = useState(false);
 
+  // Supervisor candidates
+  const [supervisorCandidates, setSupervisorCandidates] = useState<SupervisorCandidate[]>([]);
+  useEffect(() => {
+    api
+      .getSupervisorCandidates()
+      .then(setSupervisorCandidates)
+      .catch(() => {});
+  }, []);
+
   // Edit Site Modal State
   const [editingSite, setEditingSite] = useState<AdminSite | null>(null);
+  const [editOfficeId, setEditOfficeId] = useState('');
   const [editName, setEditName] = useState('');
+
+  const canRenameSiteCode = (() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('admin_user') || '{}');
+      return parsed?.role === 'ADMIN' || parsed?.role === 'SUPER_ADMIN';
+    } catch {
+      return false;
+    }
+  })();
   const [editLatitude, setEditLatitude] = useState('');
   const [editLongitude, setEditLongitude] = useState('');
   const [editRadiusM, setEditRadiusM] = useState('100');
   const [editRequiredManpower, setEditRequiredManpower] = useState('');
+  const [editSupervisor1, setEditSupervisor1] = useState('');
+  const [editSupervisor2, setEditSupervisor2] = useState('');
   const [updating, setUpdating] = useState(false);
   const [gettingEditLocation, setGettingEditLocation] = useState(false);
 
   // Deactivate Conflict Alert State
   const [deactivateError, setDeactivateError] = useState<string | null>(null);
   const [togglingSiteId, setTogglingSiteId] = useState<string | null>(null);
+
+  // Search & Filter State
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'DEACTIVATED'>('ALL');
+
+  const filteredSites = sites.filter((site) => {
+    const matchesSearch =
+      searchTerm.trim() === '' ||
+      site.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      site.office_id.toLowerCase().includes(searchTerm.toLowerCase());
+    const isActive = site.is_active !== false;
+    const matchesStatus =
+      statusFilter === 'ALL' ||
+      (statusFilter === 'ACTIVE' && isActive) ||
+      (statusFilter === 'DEACTIVATED' && !isActive);
+    return matchesSearch && matchesStatus;
+  });
 
   const handleRefresh = async () => {
     setLoading(true);
@@ -126,6 +167,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         radius_m: rad,
         timezone: 'Asia/Kolkata',
         required_manpower: newRequiredManpower.trim() ? parseInt(newRequiredManpower, 10) : undefined,
+        supervisor_ids: [newSupervisor1, newSupervisor2].filter(Boolean),
       });
       setShowCreateModal(false);
       setNewName('');
@@ -133,6 +175,8 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
       setNewLongitude('');
       setNewRadiusM('100');
       setNewRequiredManpower('');
+      setNewSupervisor1('');
+      setNewSupervisor2('');
       setActionSuccess('Office site created successfully!');
       setTimeout(() => setActionSuccess(null), 3000);
       await onRefreshSites();
@@ -145,11 +189,14 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
 
   const handleOpenEdit = (site: AdminSite) => {
     setEditingSite(site);
+    setEditOfficeId(site.office_id);
     setEditName(site.name);
     setEditLatitude(site.latitude.toString());
     setEditLongitude(site.longitude.toString());
     setEditRadiusM(site.radius_m.toString());
     setEditRequiredManpower(site.required_manpower != null ? site.required_manpower.toString() : '');
+    setEditSupervisor1(site.supervisors?.[0]?.user_id || '');
+    setEditSupervisor2(site.supervisors?.[1]?.user_id || '');
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -168,12 +215,17 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
     try {
       setUpdating(true);
       setActionError(null);
+      const trimmedOfficeId = editOfficeId.trim().toUpperCase();
       await api.updateSite(editingSite.office_id, {
+        ...(canRenameSiteCode && trimmedOfficeId && trimmedOfficeId !== editingSite.office_id
+          ? { office_id: trimmedOfficeId }
+          : {}),
         name: editName.trim(),
         latitude: lat,
         longitude: lng,
         radius_m: rad,
         required_manpower: editRequiredManpower.trim() ? parseInt(editRequiredManpower, 10) : null,
+        supervisor_ids: Array.from(new Set([editSupervisor1, editSupervisor2].filter(Boolean))),
       });
       setEditingSite(null);
       setActionSuccess(`Site '${editName.trim()}' updated successfully!`);
@@ -279,6 +331,33 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
           </div>
         )}
 
+        <div style={{ padding: '16px 24px', display: 'flex', gap: 12, alignItems: 'center', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
+            <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+            <input
+              type="text"
+              placeholder="Search by site code or name..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="form-input"
+              style={{ paddingLeft: 36, width: '100%' }}
+            />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Status:</span>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
+              className="form-input"
+              style={{ width: 'auto', minWidth: 130 }}
+            >
+              <option value="ALL">All Sites</option>
+              <option value="ACTIVE">Active</option>
+              <option value="DEACTIVATED">Deactivated</option>
+            </select>
+          </div>
+        </div>
+
         <div className="table-responsive">
           <table className="data-table">
             <thead>
@@ -294,14 +373,14 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
               </tr>
             </thead>
             <tbody>
-              {sites.length === 0 ? (
+              {filteredSites.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
-                    No office sites configured. Click "Create New Site" to add one.
+                    No office sites match the current filters.
                   </td>
                 </tr>
               ) : (
-                sites.map((site) => {
+                filteredSites.map((site) => {
                   const isActive = site.is_active !== false;
                   return (
                     <tr key={site.office_id} style={{ opacity: isActive ? 1 : 0.65 }}>
@@ -501,6 +580,43 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                     min={0}
                   />
                 </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="filter-group">
+                    <label className="filter-label">Supervisor 1 (Optional)</label>
+                    <select
+                      className="input"
+                      value={newSupervisor1}
+                      onChange={(e) => setNewSupervisor1(e.target.value)}
+                    >
+                      <option value="">— None —</option>
+                      {supervisorCandidates
+                        .filter((u) => u.user_id !== newSupervisor2)
+                        .map((u) => (
+                          <option key={u.user_id} value={u.user_id}>
+                            {u.name} ({u.user_id}) · {u.role}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div className="filter-group">
+                    <label className="filter-label">Supervisor 2 (Optional)</label>
+                    <select
+                      className="input"
+                      value={newSupervisor2}
+                      onChange={(e) => setNewSupervisor2(e.target.value)}
+                    >
+                      <option value="">— None —</option>
+                      {supervisorCandidates
+                        .filter((u) => u.user_id !== newSupervisor1)
+                        .map((u) => (
+                          <option key={u.user_id} value={u.user_id}>
+                            {u.name} ({u.user_id}) · {u.role}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <div className="modal-footer">
@@ -532,7 +648,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Edit Office Site</h3>
                 <span style={{ fontSize: '0.78rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-                  Code: {editingSite.office_id} (Locked)
+                  Code: {editingSite.office_id}{canRenameSiteCode ? '' : ' (Locked)'}
                 </span>
               </div>
               <button
@@ -544,6 +660,19 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             </div>
             <form onSubmit={handleSaveEdit}>
               <div className="modal-body">
+                {canRenameSiteCode && (
+                  <div className="filter-group">
+                    <label className="filter-label">Site Code</label>
+                    <input
+                      type="text"
+                      className="input"
+                      value={editOfficeId}
+                      onChange={(e) => setEditOfficeId(e.target.value.toUpperCase())}
+                      required
+                      style={{ fontFamily: 'monospace' }}
+                    />
+                  </div>
+                )}
                 <div className="filter-group">
                   <label className="filter-label">Site Name</label>
                   <input
@@ -625,6 +754,43 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                       onChange={(e) => setEditRequiredManpower(e.target.value)}
                       min={0}
                     />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="filter-group">
+                    <label className="filter-label">Supervisor 1 (Optional)</label>
+                    <select
+                      className="input"
+                      value={editSupervisor1}
+                      onChange={(e) => setEditSupervisor1(e.target.value)}
+                    >
+                      <option value="">— None —</option>
+                      {supervisorCandidates
+                        .filter((u) => u.user_id !== editSupervisor2)
+                        .map((u) => (
+                          <option key={u.user_id} value={u.user_id}>
+                            {u.name} ({u.user_id}) · {u.role}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div className="filter-group">
+                    <label className="filter-label">Supervisor 2 (Optional)</label>
+                    <select
+                      className="input"
+                      value={editSupervisor2}
+                      onChange={(e) => setEditSupervisor2(e.target.value)}
+                    >
+                      <option value="">— None —</option>
+                      {supervisorCandidates
+                        .filter((u) => u.user_id !== editSupervisor1)
+                        .map((u) => (
+                          <option key={u.user_id} value={u.user_id}>
+                            {u.name} ({u.user_id}) · {u.role}
+                          </option>
+                        ))}
+                    </select>
                   </div>
                 </div>
               </div>

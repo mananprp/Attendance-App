@@ -502,15 +502,18 @@ fun AdminScreen(
 
     // Edit Site Dialog
     uiState.selectedSiteForEdit?.let { targetSite ->
+        val canRename = uiState.currentRole.equals("ADMIN", ignoreCase = true) ||
+            uiState.currentRole.equals("SUPER_ADMIN", ignoreCase = true)
         EditSiteDialog(
             site = targetSite,
+            canRenameSiteCode = canRename,
             isLoading = uiState.isActionLoading,
             onDismiss = viewModel::closeEditSiteDialog,
             onFetchLocation = { onCoords ->
                 viewModel.fetchCurrentLocation(onCoords)
             },
-            onConfirm = { name, lat, lng, radiusM, requiredManpower ->
-                viewModel.updateSite(targetSite.officeId, name, lat, lng, radiusM, requiredManpower)
+            onConfirm = { newOfficeId, name, lat, lng, radiusM, requiredManpower ->
+                viewModel.updateSite(targetSite.officeId, newOfficeId, name, lat, lng, radiusM, requiredManpower)
             }
         )
     }
@@ -529,14 +532,17 @@ fun AdminScreen(
 
     // Edit User Dialog
     uiState.selectedUserForEdit?.let { targetUser ->
+        val canRename = uiState.currentRole.equals("ADMIN", ignoreCase = true) ||
+            uiState.currentRole.equals("SUPER_ADMIN", ignoreCase = true)
         EditUserDialog(
             user = targetUser,
             sites = uiState.sites,
             isAdmin = uiState.isAdmin,
+            canRenameUserId = canRename,
             isLoading = uiState.isActionLoading,
             onDismiss = viewModel::closeEditUserDialog,
-            onConfirm = { name, role, siteCode, siteCodes ->
-                viewModel.updateUser(targetUser.userId, name, role, siteCode, siteCodes)
+            onConfirm = { newUserId, name, role, siteCode, siteCodes ->
+                viewModel.updateUser(targetUser.userId, newUserId, name, role, siteCode, siteCodes)
             }
         )
     }
@@ -549,10 +555,10 @@ private fun AdminSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    AttendanceTextField(
         value = query,
         onValueChange = onQueryChange,
-        placeholder = { Text(placeholder, style = AppTypographyTokens.BodyMedium, color = AppSecondaryText) },
+        placeholder = placeholder,
         leadingIcon = {
             Icon(Icons.Default.Search, contentDescription = "Search", tint = AppSecondaryText, modifier = Modifier.size(20.dp))
         },
@@ -563,16 +569,6 @@ private fun AdminSearchBar(
                 }
             }
         },
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = AppSurface,
-            unfocusedContainerColor = AppSurface,
-            focusedBorderColor = AppAccent,
-            unfocusedBorderColor = AppBorder,
-            focusedTextColor = AppPrimaryText,
-            unfocusedTextColor = AppPrimaryText
-        ),
         modifier = modifier.fillMaxWidth()
     )
 }
@@ -1242,7 +1238,7 @@ private fun CreateUserDialog(
     var selectedRole by remember { mutableStateOf("EMPLOYEE") }
     var roleDropdownExpanded by remember { mutableStateOf(false) }
     val availableRoles = remember(isAdmin) {
-        if (isAdmin) listOf("EMPLOYEE", "SUPERVISOR", "ADMIN") else listOf("EMPLOYEE", "SUPERVISOR")
+        if (isAdmin) listOf("EMPLOYEE", "SUPERVISOR", "ADMIN", "SUPER_ADMIN") else listOf("EMPLOYEE", "SUPERVISOR")
     }
 
     var selectedSiteCode by remember {
@@ -1597,16 +1593,17 @@ private fun ChangeRoleDialog(
     val allRoles = listOf(
         Triple("EMPLOYEE", "Regular Staff", "Attendance check-in/out and field tracking"),
         Triple("SUPERVISOR", "Site Supervisor", "Staff oversight, view attendance, manage site ops"),
-        Triple("ADMIN", "System Administrator", "Full system access, manage all users and sites")
+        Triple("ADMIN", "System Administrator", "Full system access, manage all users and sites"),
+        Triple("SUPER_ADMIN", "Super Administrator", "Full access including Audit Trail, Roles, and Settings")
     )
 
     val roles = remember(isAdmin) {
-        if (!isAdmin) allRoles.filter { it.first != "ADMIN" } else allRoles
+        if (!isAdmin) allRoles.filter { it.first != "ADMIN" && it.first != "SUPER_ADMIN" } else allRoles
     }
 
     var selectedRole by remember(user, isAdmin) {
         val initial = user.role.uppercase()
-        mutableStateOf(if (!isAdmin && initial == "ADMIN") "EMPLOYEE" else initial)
+        mutableStateOf(if (!isAdmin && (initial == "ADMIN" || initial == "SUPER_ADMIN")) "EMPLOYEE" else initial)
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1902,11 +1899,13 @@ private fun CreateSiteDialog(
 @Composable
 private fun EditSiteDialog(
     site: AdminSiteDto,
+    canRenameSiteCode: Boolean = false,
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onFetchLocation: ((Double, Double) -> Unit) -> Unit,
-    onConfirm: (name: String, lat: Double, lng: Double, radiusM: Int, requiredManpower: Int?) -> Unit
+    onConfirm: (newOfficeId: String?, name: String, lat: Double, lng: Double, radiusM: Int, requiredManpower: Int?) -> Unit
 ) {
+    var officeIdText by remember(site) { mutableStateOf(site.officeId) }
     var name by remember { mutableStateOf(site.name) }
     var latitudeText by remember { mutableStateOf("%.6f".format(Locale.US, site.latitude)) }
     var longitudeText by remember { mutableStateOf("%.6f".format(Locale.US, site.longitude)) }
@@ -1944,13 +1943,13 @@ private fun EditSiteDialog(
 
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
 
-                // Site Code (Non-editable)
+                // Site Code
                 AttendanceTextField(
-                    value = site.officeId,
-                    onValueChange = {},
-                    enabled = false,
-                    readOnly = true,
-                    label = "Site Code (Non-editable)",
+                    value = officeIdText,
+                    onValueChange = { if (canRenameSiteCode) officeIdText = it.uppercase() },
+                    enabled = canRenameSiteCode,
+                    readOnly = !canRenameSiteCode,
+                    label = if (canRenameSiteCode) "Site Code *" else "Site Code (Non-editable)",
                     placeholder = site.officeId
                 )
 
@@ -2078,6 +2077,7 @@ private fun EditSiteDialog(
                 val parsedRadius = radiusText.toIntOrNull() ?: 100
                 val parsedRequiredManpower = requiredManpowerText.toIntOrNull()
                 val isFormValid = name.isNotBlank() &&
+                        (!canRenameSiteCode || officeIdText.trim().isNotBlank()) &&
                         parsedLat != null &&
                         parsedLng != null &&
                         parsedRadius in 10..10000
@@ -2095,7 +2095,8 @@ private fun EditSiteDialog(
                         text = if (isLoading) "Saving..." else "Save Changes",
                         onClick = {
                             if (parsedLat != null && parsedLng != null) {
-                                onConfirm(name.trim(), parsedLat, parsedLng, parsedRadius, parsedRequiredManpower)
+                                val renamed = if (canRenameSiteCode) officeIdText.trim().uppercase() else null
+                                onConfirm(renamed, name.trim(), parsedLat, parsedLng, parsedRadius, parsedRequiredManpower)
                             }
                         },
                         enabled = !isLoading && isFormValid,
@@ -2200,23 +2201,26 @@ private fun EditUserDialog(
     user: AdminUserDto,
     sites: List<AdminSiteDto>,
     isAdmin: Boolean = true,
+    canRenameUserId: Boolean = false,
     isLoading: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, role: String, siteCode: String, siteCodes: List<String>) -> Unit
+    onConfirm: (newUserId: String?, name: String, role: String, siteCode: String, siteCodes: List<String>) -> Unit
 ) {
+    var userIdText by remember(user) { mutableStateOf(user.userId) }
     var name by remember { mutableStateOf(user.name) }
     var selectedRole by remember(user, isAdmin) {
         val initial = user.role.uppercase()
-        mutableStateOf(if (!isAdmin && initial == "ADMIN") "EMPLOYEE" else initial)
+        mutableStateOf(if (!isAdmin && (initial == "ADMIN" || initial == "SUPER_ADMIN")) "EMPLOYEE" else initial)
     }
 
     val allRoles = listOf(
         Triple("EMPLOYEE", "Regular Staff", "Attendance check-in/out and field tracking"),
         Triple("SUPERVISOR", "Site Supervisor", "Staff oversight, view attendance, manage site ops"),
-        Triple("ADMIN", "System Administrator", "Full system access, manage all users and sites")
+        Triple("ADMIN", "System Administrator", "Full system access, manage all users and sites"),
+        Triple("SUPER_ADMIN", "Super Administrator", "Full access including Audit Trail, Roles, and Settings")
     )
     val availableRoles = remember(isAdmin) {
-        if (!isAdmin) allRoles.filter { it.first != "ADMIN" } else allRoles
+        if (!isAdmin) allRoles.filter { it.first != "ADMIN" && it.first != "SUPER_ADMIN" } else allRoles
     }
 
     var selectedSiteCodes by remember(user) {
@@ -2255,13 +2259,13 @@ private fun EditUserDialog(
 
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
 
-                // Employee ID (read-only)
+                // Employee ID
                 AttendanceTextField(
-                    value = user.userId,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = false,
-                    label = "Employee ID (Non-editable)",
+                    value = userIdText,
+                    onValueChange = { if (canRenameUserId) userIdText = it.uppercase() },
+                    readOnly = !canRenameUserId,
+                    enabled = canRenameUserId,
+                    label = if (canRenameUserId) "Employee ID *" else "Employee ID (Non-editable)",
                     placeholder = user.userId
                 )
 
@@ -2392,7 +2396,9 @@ private fun EditUserDialog(
 
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing20))
 
-                val isFormValid = name.isNotBlank() && selectedSiteCodes.isNotEmpty()
+                val isFormValid = name.isNotBlank() &&
+                    (!canRenameUserId || userIdText.trim().isNotBlank()) &&
+                    selectedSiteCodes.isNotEmpty()
                 val primarySite = if (selectedSiteCodes.contains(user.siteCode)) user.siteCode else selectedSiteCodes.first()
 
                 Row(
@@ -2407,7 +2413,8 @@ private fun EditUserDialog(
                     PrimaryButton(
                         text = if (isLoading) "Saving..." else "Save Changes",
                         onClick = {
-                            onConfirm(name.trim(), selectedRole, primarySite, selectedSiteCodes)
+                            val renamed = if (canRenameUserId) userIdText.trim().uppercase() else null
+                            onConfirm(renamed, name.trim(), selectedRole, primarySite, selectedSiteCodes)
                         },
                         enabled = !isLoading && isFormValid,
                         modifier = Modifier.weight(1f)
@@ -2571,22 +2578,13 @@ private fun AdminDeleteUserDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
+                    DangerButton(
+                        text = if (isLoading) "Deleting..." else "Delete",
                         onClick = onConfirm,
                         enabled = !isLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AppError,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(AppDimensions.ButtonCornerRadius),
+                        isLoading = isLoading,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = if (isLoading) "Deleting..." else "Delete",
-                            style = AppTypographyTokens.ButtonText,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    )
                 }
             }
         }

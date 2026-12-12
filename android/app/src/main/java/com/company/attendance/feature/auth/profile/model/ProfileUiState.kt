@@ -25,11 +25,15 @@ data class ProfileUiState(
     val isAdmin: Boolean = false,
     val isSupervisor: Boolean = false,
     val canMarkOthers: Boolean = false,
+    val canManageShifts: Boolean = false,
+    val canManageManpower: Boolean = false,
     val siteCode: String = "",
     val successMessage: String? = null,
     val isSigningOut: Boolean = false,
     val showUnsyncedLogoutDialog: Boolean = false,
-    val unsyncedCount: Int = 0
+    val unsyncedCount: Int = 0,
+    val rejectedProxyCount: Int = 0,
+    val logoutWarningDetails: List<String> = emptyList()
 ) {
     val canChangePhoto: Boolean
         get() = !photoChangeUsed && hasPhoto

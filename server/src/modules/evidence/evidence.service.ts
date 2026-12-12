@@ -508,4 +508,52 @@ export class EvidenceService {
       this.logger.error(`Scheduled retention purge failed: ${err?.message || err}`);
     }
   }
+
+  @Cron(CronExpression.EVERY_HOUR)
+  async flagMissingProxyEvidence(now: Date = new Date()): Promise<{ flagged: number }> {
+    try {
+      const settingsRows = await this.settingsRepo.find();
+      const map = new Map(settingsRows.map((r) => [r.settingKey, r.settingValue]));
+      const proxyReq = (map.get('proxy_evidence_required') ?? 'true').trim().toLowerCase() !== 'false';
+      if (!proxyReq) {
+        return { flagged: 0 };
+      }
+
+      const graceParsed = parseInt(map.get('proxy_evidence_grace_hours') || '', 10);
+      const graceHours = Number.isFinite(graceParsed) && graceParsed >= 1 ? graceParsed : 24;
+      const cutoff = new Date(now.getTime() - graceHours * 60 * 60 * 1000);
+
+      const candidates = await this.punchRepo
+        .createQueryBuilder('p')
+        .leftJoin(PunchEvidenceEntity, 'pe', 'pe.punchId = p.punchUuid')
+        .where('p.method = :method', { method: PunchMethod.SUPERVISOR })
+        .andWhere('p.punchTimeUtc < :cutoff', { cutoff })
+        .andWhere('p.deletedAt IS NULL')
+        .andWhere('pe.id IS NULL')
+        .getMany();
+
+      let flagged = 0;
+      for (const punch of candidates) {
+        const existingFlags = (punch.reviewFlags || '')
+          .split(',')
+          .map((f) => f.trim())
+          .filter(Boolean);
+        if (existingFlags.includes('FLAG_PROXY_NO_EVIDENCE')) {
+          continue;
+        }
+        existingFlags.push('FLAG_PROXY_NO_EVIDENCE');
+        punch.reviewFlags = existingFlags.join(',');
+        await this.punchRepo.save(punch);
+        flagged += 1;
+      }
+
+      if (flagged > 0) {
+        this.logger.log(`Flagged ${flagged} supervisor punch(es) with FLAG_PROXY_NO_EVIDENCE.`);
+      }
+      return { flagged };
+    } catch (err: any) {
+      this.logger.error(`Missing proxy evidence check failed: ${err?.message || err}`);
+      return { flagged: 0 };
+    }
+  }
 }

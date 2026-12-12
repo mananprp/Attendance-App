@@ -52,12 +52,34 @@ class ProxySyncWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        val dtoItems = pending.map { p ->
+        val validPending = mutableListOf<com.company.attendance.core.database.entity.PunchEntity>()
+        for (p in pending) {
+            if (p.siteCode.isNullOrBlank()) {
+                punchDao.updateSyncFailure(
+                    punchUuid = p.punchUuid,
+                    status = "REJECTED",
+                    attempts = p.syncAttempts + 1,
+                    error = "Missing site code on proxy punch",
+                    errorCode = ProxySyncClassifier.CODE_INVALID_PAYLOAD
+                )
+            } else {
+                validPending.add(p)
+            }
+        }
+
+        if (validPending.isEmpty()) {
+            if (punchEvidenceDao.countPending() > 0) {
+                PunchEvidenceUploadWorker.enqueue(applicationContext)
+            }
+            return Result.success()
+        }
+
+        val dtoItems = validPending.map { p ->
             ProxySyncPunchItemDto(
                 punchUuid = p.punchUuid,
                 userId = p.userId,
                 targetUserId = p.userId,
-                siteCode = p.siteCode ?: tokenStorage.getSiteCode(),
+                siteCode = p.siteCode!!,
                 dateLocal = p.dateLocal,
                 type = p.type,
                 punchTimeUtc = Instant.ofEpochMilli(p.punchTimeUtc).toString(),
@@ -84,14 +106,37 @@ class ProxySyncWorker @AssistedInject constructor(
         return try {
             val response = apiService.syncProxyPunches(ProxySyncBatchRequestDto(dtoItems))
             if (!response.isSuccessful || response.body() == null) {
-                return if (response.code() in 400..499 && response.code() != 408 && response.code() != 429) {
-                    Result.failure()
-                } else {
-                    Result.retry()
+                val httpCode = response.code()
+                if (!ProxySyncClassifier.isRetryableHttpStatus(httpCode)) {
+                    for (p in validPending) {
+                        punchDao.updateSyncFailure(
+                            punchUuid = p.punchUuid,
+                            status = "REJECTED",
+                            attempts = p.syncAttempts + 1,
+                            error = "Rejected by server (HTTP $httpCode)",
+                            errorCode = null
+                        )
+                    }
+                    return Result.failure()
                 }
+                var anyUnderCap = false
+                for (p in validPending) {
+                    val nextAttempts = p.syncAttempts + 1
+                    punchDao.updateSyncFailure(
+                        punchUuid = p.punchUuid,
+                        status = "FAILED",
+                        attempts = nextAttempts,
+                        error = "Server error (HTTP $httpCode)",
+                        errorCode = ProxySyncClassifier.CODE_SERVER_ERROR
+                    )
+                    if (nextAttempts < ProxySyncClassifier.MAX_PROXY_RETRY_ATTEMPTS) {
+                        anyUnderCap = true
+                    }
+                }
+                return if (anyUnderCap) Result.retry() else Result.success()
             }
 
-            val byUuid = pending.associateBy { it.punchUuid }
+            val byUuid = validPending.associateBy { it.punchUuid }
             val syncedUuids = mutableListOf<String>()
             var hasRetryable = false
 
@@ -100,10 +145,43 @@ class ProxySyncWorker @AssistedInject constructor(
                     "ACCEPTED", "DUPLICATE" -> syncedUuids.add(res.punchUuid)
                     "REJECTED" -> {
                         val prevAttempts = byUuid[res.punchUuid]?.syncAttempts ?: 0
-                        punchDao.updateSyncStatus(res.punchUuid, "FAILED", prevAttempts + 1)
-                        Log.w(TAG, "Proxy punch ${res.punchUuid} rejected: ${res.reason}")
+                        val nextAttempts = prevAttempts + 1
+                        if (ProxySyncClassifier.isRetryableRejection(res.code)) {
+                            punchDao.updateSyncFailure(
+                                punchUuid = res.punchUuid,
+                                status = "FAILED",
+                                attempts = nextAttempts,
+                                error = res.reason ?: "Temporary server error",
+                                errorCode = res.code
+                            )
+                            if (nextAttempts < ProxySyncClassifier.MAX_PROXY_RETRY_ATTEMPTS) {
+                                hasRetryable = true
+                            }
+                        } else {
+                            punchDao.updateSyncFailure(
+                                punchUuid = res.punchUuid,
+                                status = "REJECTED",
+                                attempts = nextAttempts,
+                                error = res.reason ?: "Rejected by server",
+                                errorCode = res.code
+                            )
+                        }
+                        Log.w(TAG, "Proxy punch ${res.punchUuid} rejected (${res.code ?: "no-code"}): ${res.reason}")
                     }
-                    else -> hasRetryable = true
+                    else -> {
+                        val prevAttempts = byUuid[res.punchUuid]?.syncAttempts ?: 0
+                        val nextAttempts = prevAttempts + 1
+                        punchDao.updateSyncFailure(
+                            punchUuid = res.punchUuid,
+                            status = "FAILED",
+                            attempts = nextAttempts,
+                            error = res.reason ?: "Unexpected sync status",
+                            errorCode = res.code
+                        )
+                        if (nextAttempts < ProxySyncClassifier.MAX_PROXY_RETRY_ATTEMPTS) {
+                            hasRetryable = true
+                        }
+                    }
                 }
             }
 
@@ -117,7 +195,23 @@ class ProxySyncWorker @AssistedInject constructor(
             if (hasRetryable) Result.retry() else Result.success()
         } catch (e: Exception) {
             Log.w(TAG, "Proxy sync failed: ${e.message}")
-            Result.retry()
+            var anyUnderCap = false
+            for (p in validPending) {
+                val nextAttempts = p.syncAttempts + 1
+                runCatching {
+                    punchDao.updateSyncFailure(
+                        punchUuid = p.punchUuid,
+                        status = "FAILED",
+                        attempts = nextAttempts,
+                        error = e.message ?: "Network error",
+                        errorCode = ProxySyncClassifier.CODE_SERVER_ERROR
+                    )
+                }
+                if (nextAttempts < ProxySyncClassifier.MAX_PROXY_RETRY_ATTEMPTS) {
+                    anyUnderCap = true
+                }
+            }
+            if (anyUnderCap) Result.retry() else Result.success()
         }
     }
 

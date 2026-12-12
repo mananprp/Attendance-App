@@ -35,7 +35,9 @@ data class PunchCaptureUiState(
     val targetUserName: String = "",
     val targetSiteCode: String = "",
     val targetPhotoBitmap: Bitmap? = null,
-    val successHeadline: String? = null
+    val successHeadline: String? = null,
+    val syncOutcomeLabel: String? = null,
+    val pendingShiftChoices: List<com.company.attendance.core.util.MatchedSiteShift> = emptyList()
 )
 
 sealed interface PunchCaptureNavigationEvent {

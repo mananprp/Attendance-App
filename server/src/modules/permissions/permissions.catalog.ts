@@ -31,6 +31,12 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     category: 'Attendance',
   },
   {
+    key: 'punches.delete',
+    label: 'Delete Punches',
+    description: 'Soft-delete IN/OUT punches for the current shift date on accessible sites',
+    category: 'Attendance',
+  },
+  {
     key: 'attendance.mark_others',
     label: 'Mark Attendance for Others',
     description: 'Mark attendance on behalf of employees in accessible sites (supervisor proxy flow)',
@@ -58,6 +64,18 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     key: 'sites.manage',
     label: 'Manage Office Sites',
     description: 'Create, edit, activate, and deactivate office sites',
+    category: 'Management',
+  },
+  {
+    key: 'shifts.manage',
+    label: 'Manage Site Shifts',
+    description: 'Create, edit, and deactivate shifts per office site',
+    category: 'Management',
+  },
+  {
+    key: 'manpower.manage',
+    label: 'Manage Shift Manpower',
+    description: 'Edit approved and required manpower per shift for accessible sites',
     category: 'Management',
   },
   {
@@ -108,21 +126,25 @@ export const ALL_PERMISSION_KEYS: string[] = PERMISSIONS_CATALOG.map((p) => p.ke
 
 export const SYSTEM_ROLE_DEFAULTS: Record<
   string,
-  { description: string; permissions: string[] }
+  { description: string; countsTowardsManpower: boolean; permissions: string[] }
 > = {
   EMPLOYEE: {
     description: 'Standard employee (attendance punch, no field tracker)',
+    countsTowardsManpower: true,
     permissions: [],
   },
   SUPERVISOR: {
     description: 'Site supervisor (site-scoped management, field tracker, roaming punch)',
+    countsTowardsManpower: false,
     permissions: [
       'attendance.view',
       'attendance.export',
       'punches.view',
       'punches.export',
+      'punches.delete',
       'users.manage',
       'sites.manage',
+      'manpower.manage',
       'tracking.view',
       'tracking.use',
       'roaming.punch',
@@ -133,11 +155,13 @@ export const SYSTEM_ROLE_DEFAULTS: Record<
   },
   ADMIN: {
     description: 'System administrator (full attendance, users, sites, tracking)',
+    countsTowardsManpower: false,
     permissions: [
       'attendance.view',
       'attendance.export',
       'punches.view',
       'punches.export',
+      'punches.delete',
       'users.manage',
       'sites.manage',
       'tracking.view',
@@ -150,6 +174,7 @@ export const SYSTEM_ROLE_DEFAULTS: Record<
   },
   SUPER_ADMIN: {
     description: 'Super administrator (all permissions including audit trail, roles, and settings)',
+    countsTowardsManpower: false,
     permissions: [...ALL_PERMISSION_KEYS],
   },
 };

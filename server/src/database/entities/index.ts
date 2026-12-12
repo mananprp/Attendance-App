@@ -14,3 +14,7 @@ export * from './punch-evidence.entity';
 export * from './app-setting.entity';
 export * from './evidence-access-log.entity';
 export * from './site-daily-snapshot.entity';
+export * from './site-shift.entity';
+export * from './shift-manpower.entity';
+export * from './site-supervisor.entity';
+export * from './punch-rejection.entity';

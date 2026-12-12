@@ -131,13 +131,20 @@ class SyncSchedulerImpl @Inject constructor(
         }
 
         if (pendingPunches.isEmpty()) {
+            val pendingEvidence = try { punchEvidenceDao.countPending() } catch (_: Exception) { 0 }
+            if (pendingEvidence > 0) {
+                com.company.attendance.sync.worker.PunchEvidenceUploadWorker.enqueue(context, replace = true)
+                _syncState.update { it.copy(isSyncing = false, pendingCount = pendingEvidence, lastError = null) }
+                return@withContext ManualSyncResult.Success(uploadedCount = 0)
+            }
             _syncState.update { it.copy(isSyncing = false, pendingCount = 0) }
             return@withContext ManualSyncResult.NoData("No pending records to sync")
         }
 
         try {
             val result = executeSyncUpload(userId, pendingPunches)
-            val remainingPending = punchRepository.getPendingPunches(userId).size
+            val remainingPending = punchRepository.getPendingPunches(userId).size +
+                (try { punchEvidenceDao.countPending() } catch (_: Exception) { 0 })
             val nowMs = System.currentTimeMillis()
 
             when (result) {
@@ -166,7 +173,9 @@ class SyncSchedulerImpl @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Error executing immediate sync", e)
             val errorMsg = e.message ?: "Sync execution failed"
-            val remaining = try { punchRepository.getPendingPunches(userId).size } catch (_: Exception) { pendingPunches.size }
+            val remaining = try {
+                punchRepository.getPendingPunches(userId).size + punchEvidenceDao.countPending()
+            } catch (_: Exception) { pendingPunches.size }
             _syncState.update { it.copy(isSyncing = false, pendingCount = remaining, lastError = errorMsg) }
             ManualSyncResult.Failure(errorMsg)
         }
@@ -181,7 +190,8 @@ class SyncSchedulerImpl @Inject constructor(
 
         try {
             val pending = punchRepository.getPendingPunches(userId)
-            _syncState.update { it.copy(pendingCount = pending.size) }
+            val pendingEvidence = punchEvidenceDao.countPending()
+            _syncState.update { it.copy(pendingCount = pending.size + pendingEvidence) }
         } catch (e: Exception) {
             Log.w(TAG, "Could not refresh pending count", e)
         }
@@ -211,13 +221,14 @@ class SyncSchedulerImpl @Inject constructor(
                 matchScore = punch.matchScore,
                 imageFileName = imageFileName,
                 locationType = punch.locationType,
-                shiftType = punch.shiftType.name,
+                shiftType = punch.shiftName ?: punch.shiftType.name,
                 refUserId = punch.refUserId,
                 refPhotoHash = punch.refPhotoHash,
                 refPhotoVersion = punch.refPhotoVersion,
                 frameScores = punch.frameScores,
                 appVersion = com.company.attendance.BuildConfig.VERSION_NAME,
-                matchScoreRaw = punch.matchScoreRaw
+                matchScoreRaw = punch.matchScoreRaw,
+                shiftId = punch.shiftId
             )
         }
 
@@ -277,6 +288,14 @@ class SyncSchedulerImpl @Inject constructor(
             when (result.status.uppercase()) {
                 "ACCEPTED", "DUPLICATE" -> {
                     acknowledgedUuids.add(result.punchUuid)
+                    if (result.shiftId != null || result.shiftName != null) {
+                        punchRepository.updatePunchShiftInfo(
+                            result.punchUuid,
+                            result.shiftId,
+                            result.shiftName,
+                            result.shiftDate
+                        )
+                    }
                     // Delete image file after server acknowledgment
                     val path = punch?.imagePath
                     if (!path.isNullOrBlank()) {
@@ -291,9 +310,8 @@ class SyncSchedulerImpl @Inject constructor(
                     }
                 }
                 "REJECTED" -> {
-                    val currentAttempts = punch?.syncAttempts ?: 0
                     Log.w(TAG, "Punch ${result.punchUuid} rejected: ${result.reason}")
-                    punchRepository.markPunchSyncFailed(result.punchUuid, currentAttempts + 1)
+                    punchRepository.markPunchRejected(result.punchUuid, result.code, result.reason)
                 }
             }
         }

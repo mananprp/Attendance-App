@@ -87,13 +87,14 @@ class AttendanceSyncWorker @AssistedInject constructor(
                 matchScore = punch.matchScore,
                 imageFileName = imageFileName,
                 locationType = punch.locationType,
-                shiftType = punch.shiftType.name,
+                shiftType = punch.shiftName ?: punch.shiftType.name,
                 refUserId = punch.refUserId,
                 refPhotoHash = punch.refPhotoHash,
                 refPhotoVersion = punch.refPhotoVersion,
                 frameScores = punch.frameScores,
                 appVersion = com.company.attendance.BuildConfig.VERSION_NAME,
-                matchScoreRaw = punch.matchScoreRaw
+                matchScoreRaw = punch.matchScoreRaw,
+                shiftId = punch.shiftId
             )
         }
 
@@ -157,6 +158,14 @@ class AttendanceSyncWorker @AssistedInject constructor(
             when (result.status.uppercase()) {
                 "ACCEPTED", "DUPLICATE" -> {
                     acknowledgedUuids.add(result.punchUuid)
+                    if (result.shiftId != null || result.shiftName != null) {
+                        punchRepository.updatePunchShiftInfo(
+                            result.punchUuid,
+                            result.shiftId,
+                            result.shiftName,
+                            result.shiftDate
+                        )
+                    }
                     // Delete temporary verification image from app-private storage
                     val path = punch?.imagePath
                     if (!path.isNullOrBlank()) {
@@ -172,9 +181,8 @@ class AttendanceSyncWorker @AssistedInject constructor(
                     }
                 }
                 "REJECTED" -> {
-                    val currentAttempts = punch?.syncAttempts ?: 0
                     Log.w(TAG, "Punch ${result.punchUuid} rejected by server: reason=${result.reason}")
-                    punchRepository.markPunchSyncFailed(result.punchUuid, currentAttempts + 1)
+                    punchRepository.markPunchRejected(result.punchUuid, result.code, result.reason)
                 }
                 else -> {
                     Log.w(TAG, "Unrecognized status ${result.status} for punch ${result.punchUuid}")

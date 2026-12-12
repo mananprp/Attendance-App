@@ -22,7 +22,8 @@ enum class DayStatus {
 enum class SyncStatus {
     PENDING,
     SYNCED,
-    FAILED
+    FAILED,
+    REJECTED
 }
 
 data class UserSession(
@@ -53,6 +54,22 @@ data class OfficeSite(
     val radiusMeters: Int = 100
 )
 
+@kotlinx.serialization.Serializable
+data class SiteShiftConfig(
+    val shiftId: Int,
+    val siteCode: String,
+    val name: String,
+    val startTime: String,
+    val endTime: String,
+    val crossesMidnight: Boolean,
+    val dutyMinutes: Int,
+    val otEnabled: Boolean,
+    val otAfterMinutes: Int,
+    val earlyEntryMinutes: Int,
+    val lateEntryMinutes: Int,
+    val checkoutGraceMinutes: Int
+)
+
 data class AppConfig(
     val officeLat: Double,
     val officeLng: Double,
@@ -63,6 +80,7 @@ data class AppConfig(
     val matchThreshold: Float,
     val lastFetchedAt: Long = System.currentTimeMillis(),
     val assignedSites: List<OfficeSite> = emptyList(),
+    val shifts: List<SiteShiftConfig> = emptyList(),
     val minFramesPassing: Int = 2,
     val maxFailedAttempts: Int = 3,
     val cooldownSeconds: Int = 60
@@ -96,7 +114,12 @@ data class Punch(
     val refPhotoHash: String? = null,
     val refPhotoVersion: Int? = null,
     val frameScores: String? = null,
-    val matchScoreRaw: Float? = null
+    val matchScoreRaw: Float? = null,
+    val shiftId: Int? = null,
+    val shiftName: String? = null,
+    val shiftDate: String? = null,
+    val syncError: String? = null,
+    val syncErrorCode: String? = null
 )
 
 data class DaySummary(
@@ -109,7 +132,9 @@ data class DaySummary(
     val anchorLat: Double? = null,
     val anchorLng: Double? = null,
     val locationType: String = "OFFICE", // OFFICE, NEW_LOCATION
-    val shiftType: ShiftType = ShiftType.GENERAL
+    val shiftType: ShiftType = ShiftType.GENERAL,
+    val shiftId: Int? = null,
+    val shiftName: String? = null
 )
 
 data class TrustedTime(

@@ -376,6 +376,36 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                   <Smartphone size={12} /> Old App Version
                 </span>
               );
+            case 'FLAG_LOW_FRAME':
+              return (
+                <span
+                  key={flag}
+                  className="badge badge-flag-marginal"
+                  title="At least one captured frame fell below the minimum frame score floor"
+                >
+                  <AlertTriangle size={12} /> Low Frame Score
+                </span>
+              );
+            case 'FLAG_NO_SCORE':
+              return (
+                <span
+                  key={flag}
+                  className="badge badge-flag-mismatch"
+                  title="Raw match score or per-frame scores were missing"
+                >
+                  <AlertTriangle size={12} /> Missing Score
+                </span>
+              );
+            case 'FLAG_PROXY_NO_EVIDENCE':
+              return (
+                <span
+                  key={flag}
+                  className="badge badge-flag-mismatch"
+                  title="Supervisor-marked punch exceeded grace hours without evidence frames"
+                >
+                  <ShieldAlert size={12} /> Missing Proxy Evidence
+                </span>
+              );
             default:
               return (
                 <span key={flag} className="badge badge-employee">
@@ -835,6 +865,9 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                 <option value="FLAG_MARGINAL">Marginal Score</option>
                 <option value="FLAG_REF_MISMATCH">Photo Mismatch</option>
                 <option value="FLAG_OLD_APP">Old App Version</option>
+                <option value="FLAG_LOW_FRAME">Low Frame Score (FLAG_LOW_FRAME)</option>
+                <option value="FLAG_NO_SCORE">Missing Score (FLAG_NO_SCORE)</option>
+                <option value="FLAG_PROXY_NO_EVIDENCE">Missing Proxy Evidence</option>
                 <option value="PROXY_PUNCH">Supervisor-Marked (PROXY_PUNCH)</option>
               </select>
             </div>

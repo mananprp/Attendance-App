@@ -4,6 +4,8 @@ import { Repository, In } from 'typeorm';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
 import { UserEntity } from '../../database/entities/user.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
+import { SiteSupervisorEntity } from '../../database/entities/site-supervisor.entity';
+import { SiteShiftEntity } from '../../database/entities/site-shift.entity';
 import { AppSettingEntity } from '../../database/entities/app-setting.entity';
 import { AppConfigResponseDto, AppVersionResponseDto, OfficeSiteDto } from './dto/app-config-response.dto';
 
@@ -19,6 +21,12 @@ export class ConfigService {
     @Optional()
     @InjectRepository(AppSettingEntity)
     private readonly appSettingRepository?: Repository<AppSettingEntity>,
+    @Optional()
+    @InjectRepository(SiteSupervisorEntity)
+    private readonly siteSupervisorRepository?: Repository<SiteSupervisorEntity>,
+    @Optional()
+    @InjectRepository(SiteShiftEntity)
+    private readonly siteShiftRepository?: Repository<SiteShiftEntity>,
   ) {}
 
   async getAppConfig(userId?: string): Promise<AppConfigResponseDto> {
@@ -37,6 +45,11 @@ export class ConfigService {
 
       const userSites = await this.userSiteRepository.find({ where: { userId } });
       userSites.forEach((us) => siteCodesSet.add(us.siteCode));
+
+      if (this.siteSupervisorRepository) {
+        const supSites = await this.siteSupervisorRepository.find({ where: { userId } });
+        supSites.forEach((ss) => siteCodesSet.add(ss.siteCode));
+      }
     }
 
     if (siteCodesSet.size === 0) {
@@ -71,14 +84,42 @@ export class ConfigService {
     const minFrameFloorRatio = Number(process.env.MIN_FRAME_FLOOR_RATIO) || 0.75;
     const proxyMinDominantFaceRatio = Number(process.env.PROXY_MIN_DOMINANT_FACE_RATIO) || 2.0;
     let proxyEvidenceRequired = true;
+    let minAppVersionForPunch: string | null = null;
     if (this.appSettingRepository) {
-      const setting = await this.appSettingRepository.findOne({
-        where: { settingKey: 'proxy_evidence_required' },
+      const settings = await this.appSettingRepository.find({
+        where: { settingKey: In(['proxy_evidence_required', 'min_app_version_for_punch']) },
       });
-      if (setting) {
-        proxyEvidenceRequired = setting.settingValue.trim().toLowerCase() !== 'false';
+      const map = new Map(settings.map((s) => [s.settingKey, s.settingValue]));
+      const evRaw = map.get('proxy_evidence_required');
+      if (evRaw !== undefined) {
+        proxyEvidenceRequired = evRaw.trim().toLowerCase() !== 'false';
       }
+      const verRaw = (map.get('min_app_version_for_punch') || '').trim();
+      minAppVersionForPunch = verRaw.length > 0 ? verRaw : null;
     }
+
+    const shiftsDto =
+      this.siteShiftRepository && assignedSiteCodes.length > 0
+        ? (
+            await this.siteShiftRepository.find({
+              where: { siteCode: In(assignedSiteCodes), isActive: true },
+              order: { siteCode: 'ASC', startTime: 'ASC', id: 'ASC' },
+            })
+          ).map((s) => ({
+            shift_id: s.id,
+            site_code: s.siteCode,
+            name: s.name,
+            start_time: s.startTime,
+            end_time: s.endTime,
+            crosses_midnight: Boolean(s.crossesMidnight),
+            duty_minutes: s.dutyMinutes,
+            ot_enabled: Boolean(s.otEnabled),
+            ot_after_minutes: s.otAfterMinutes,
+            early_entry_minutes: s.earlyEntryMinutes,
+            late_entry_minutes: s.lateEntryMinutes,
+            checkout_grace_minutes: s.checkoutGraceMinutes,
+          }))
+        : [];
 
     if (config) {
       return {
@@ -94,9 +135,11 @@ export class ConfigService {
         min_frame_floor_ratio: minFrameFloorRatio,
         proxy_evidence_required: proxyEvidenceRequired,
         proxy_min_dominant_face_ratio: proxyMinDominantFaceRatio,
+        min_app_version_for_punch: minAppVersionForPunch,
         max_failed_attempts: 3,
         cooldown_seconds: 60,
         assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,
+        shifts: shiftsDto,
       };
     }
 
@@ -114,6 +157,7 @@ export class ConfigService {
       min_frame_floor_ratio: minFrameFloorRatio,
       proxy_evidence_required: proxyEvidenceRequired,
       proxy_min_dominant_face_ratio: proxyMinDominantFaceRatio,
+      min_app_version_for_punch: minAppVersionForPunch,
       max_failed_attempts: 3,
       cooldown_seconds: 60,
       assigned_sites: assignedSitesDto.length > 0 ? assignedSitesDto : undefined,

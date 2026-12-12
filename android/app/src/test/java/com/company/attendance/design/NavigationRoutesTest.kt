@@ -37,6 +37,7 @@ class NavigationRoutesTest {
     fun `verify bottom navigation bar routes`() {
         assertTrue(Screen.shouldShowBottomBar(Screen.Home.route))
         assertTrue(Screen.shouldShowBottomBar(Screen.Calendar.route))
+        assertTrue(Screen.shouldShowBottomBar(Screen.ProxyMarkAttendance.route))
         assertTrue(Screen.shouldShowBottomBar(Screen.Tracker.route))
         assertTrue(Screen.shouldShowBottomBar(Screen.ProfileSettings.route))
 

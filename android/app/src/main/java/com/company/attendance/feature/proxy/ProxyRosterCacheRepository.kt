@@ -7,6 +7,7 @@ import com.company.attendance.core.config.RemoteConfigRepository
 import com.company.attendance.core.database.dao.ProxyRosterDao
 import com.company.attendance.core.database.entity.ProxyRosterEmployeeEntity
 import com.company.attendance.core.interfaces.FaceVerifier
+import com.company.attendance.core.interfaces.TrustedTimeProvider
 import com.company.attendance.core.network.AttendanceApiService
 import com.company.attendance.core.network.BackendConfig
 import com.company.attendance.core.storage.TokenStorage
@@ -43,7 +44,8 @@ class ProxyRosterCacheRepository @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val faceVerifier: FaceVerifier,
     private val tokenStorage: TokenStorage,
-    private val remoteConfigRepository: RemoteConfigRepository
+    private val remoteConfigRepository: RemoteConfigRepository,
+    private val trustedTimeProvider: TrustedTimeProvider
 ) {
     private val syncMutex = Mutex()
 
@@ -91,6 +93,7 @@ class ProxyRosterCacheRepository @Inject constructor(
                     val remote = response.body()!!.employees
                     val photoDir = File(context.filesDir, "proxy_photos").apply { mkdirs() }
                     val now = System.currentTimeMillis()
+                    val todayDateLocal = trustedTimeProvider.getOfficeLocalDate().toString()
                     val updatedList = mutableListOf<ProxyRosterEmployeeEntity>()
 
                     for (dto in remote) {
@@ -130,6 +133,8 @@ class ProxyRosterCacheRepository @Inject constructor(
                                 photoPath = photoPath,
                                 inTimeUtc = dto.inTime,
                                 outTimeUtc = dto.outTime,
+                                statusDateLocal = todayDateLocal,
+                                inPunchUuid = dto.inPunchUuid,
                                 lastAccessedAt = existing?.lastAccessedAt ?: now,
                                 updatedAt = now
                             )
@@ -204,12 +209,28 @@ class ProxyRosterCacheRepository @Inject constructor(
             ProxyRefValidationResult.Valid(emp, storedEmb, bitmap)
         }
 
-    suspend fun markLocalTodayStatus(userId: String, type: String, isoTimeUtc: String) {
+    suspend fun markLocalTodayStatus(
+        userId: String,
+        type: String,
+        isoTimeUtc: String,
+        dateLocal: String? = null
+    ) {
         withContext(Dispatchers.IO) {
+            val resolvedDate = dateLocal ?: trustedTimeProvider.getOfficeLocalDate().toString()
             if (type == "IN") {
-                proxyRosterDao.updateTodayStatus(userId, inTimeUtc = isoTimeUtc, outTimeUtc = null)
+                proxyRosterDao.updateTodayStatus(
+                    userId = userId,
+                    statusDateLocal = resolvedDate,
+                    inTimeUtc = isoTimeUtc,
+                    outTimeUtc = null
+                )
             } else {
-                proxyRosterDao.updateTodayStatus(userId, inTimeUtc = null, outTimeUtc = isoTimeUtc)
+                proxyRosterDao.updateTodayStatus(
+                    userId = userId,
+                    statusDateLocal = resolvedDate,
+                    inTimeUtc = null,
+                    outTimeUtc = isoTimeUtc
+                )
             }
         }
     }
@@ -237,5 +258,19 @@ class ProxyRosterCacheRepository @Inject constructor(
 
     companion object {
         const val MAX_CACHED_EMPLOYEES = 500
+
+        /**
+         * Returns today's (inTimeUtc, outTimeUtc) only if [employee.statusDateLocal] matches [todayDateLocal].
+         * Automatically clears yesterday's status at midnight without requiring internet.
+         */
+        fun effectiveTodayStatus(
+            employee: ProxyRosterEmployeeEntity,
+            todayDateLocal: String
+        ): Pair<String?, String?> {
+            if (employee.statusDateLocal != null && employee.statusDateLocal != todayDateLocal) {
+                return null to null
+            }
+            return employee.inTimeUtc to employee.outTimeUtc
+        }
     }
 }

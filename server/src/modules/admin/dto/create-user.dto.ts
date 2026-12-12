@@ -12,7 +12,7 @@ export class CreateUserDto {
   @IsNotEmpty()
   name: string;
 
-  @ApiProperty({ example: 'Password@123', description: 'Initial login password' })
+  @ApiProperty({ example: '<initial-password>', description: 'Initial login password' })
   @IsString()
   @MinLength(6)
   password: string;

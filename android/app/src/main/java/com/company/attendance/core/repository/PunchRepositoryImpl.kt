@@ -63,7 +63,11 @@ class PunchRepositoryImpl @Inject constructor(
         refPhotoHash: String?,
         refPhotoVersion: Int?,
         frameScores: String?,
-        matchScoreRaw: Float?
+        matchScoreRaw: Float?,
+        shiftId: Int?,
+        shiftName: String?,
+        shiftDate: String?,
+        siteCode: String?
     ): Result<Punch> {
         return try {
             val zoneId = ZoneId.of(time.timezoneId)
@@ -84,10 +88,12 @@ class PunchRepositoryImpl @Inject constructor(
                 it.inTimeUtc != null && it.outTimeUtc == null
             }
 
-            val (shiftType, workDateStr) = if (punchType == PunchType.OUT) {
+            val (shiftType, workDateStr) = if (shiftDate != null && !shiftName.isNullOrBlank()) {
+                Pair(shiftName, shiftDate)
+            } else if (punchType == PunchType.OUT) {
                 val active = openToday ?: openYesterday
                 if (active != null) {
-                    Pair(active.shiftType, active.dateLocal)
+                    Pair(active.shiftName ?: active.shiftType, active.dateLocal)
                 } else {
                     val (evalShift, evalDate) = ShiftEvaluator.determineShift(currentDateTime)
                     Pair(evalShift.name, evalDate.toString())
@@ -122,7 +128,11 @@ class PunchRepositoryImpl @Inject constructor(
                 refPhotoHash = refPhotoHash,
                 refPhotoVersion = refPhotoVersion,
                 frameScores = frameScores,
-                matchScoreRaw = matchScoreRaw
+                matchScoreRaw = matchScoreRaw,
+                shiftId = shiftId,
+                shiftName = shiftName,
+                shiftDate = workDateStr,
+                siteCode = siteCode
             )
             punchDao.insertPunch(punchEntity)
 
@@ -149,7 +159,9 @@ class PunchRepositoryImpl @Inject constructor(
                         anchorLat = if (locationType == "NEW_LOCATION") latitude else null,
                         anchorLng = if (locationType == "NEW_LOCATION") longitude else null,
                         locationType = locationType,
-                        shiftType = shiftType
+                        shiftType = shiftType,
+                        shiftId = shiftId,
+                        shiftName = shiftName
                     )
                 }
             } else {
@@ -169,7 +181,9 @@ class PunchRepositoryImpl @Inject constructor(
                         status = DayStatus.COMPLETE.name,
                         timeUnverified = time.isUnverified,
                         locationType = locationType,
-                        shiftType = shiftType
+                        shiftType = shiftType,
+                        shiftId = shiftId,
+                        shiftName = shiftName
                     )
                 }
             }
@@ -210,13 +224,60 @@ class PunchRepositoryImpl @Inject constructor(
         punchDao.updateSyncStatus(punchUuid, SyncStatus.FAILED.name, attemptCount)
     }
 
+    override suspend fun markPunchRejected(punchUuid: String, code: String?, reason: String?) {
+        val punch = punchDao.getPunch(punchUuid)
+        punchDao.markPunchRejected(punchUuid, code, reason)
+        if (punch != null) {
+            val remaining = punchDao.getPunchesForDateDirect(punch.userId, punch.dateLocal)
+                .filter { it.syncStatus != SyncStatus.REJECTED.name }
+            val inPunches = remaining.filter { it.type == PunchType.IN.name }
+            val outPunches = remaining.filter { it.type == PunchType.OUT.name }
+            val newIn = inPunches.firstOrNull()?.punchTimeUtc
+            val newOut = outPunches.lastOrNull()?.punchTimeUtc
+            val newStatus = when {
+                newIn != null && newOut != null -> DayStatus.COMPLETE.name
+                else -> DayStatus.NO_RECORD.name
+            }
+            val existingSummary = daySummaryDao.getDaySummaryDirect(punch.userId, punch.dateLocal)
+            if (existingSummary != null) {
+                daySummaryDao.insertOrUpdate(
+                    existingSummary.copy(
+                        inTimeUtc = newIn,
+                        outTimeUtc = newOut,
+                        status = newStatus
+                    )
+                )
+            }
+        }
+    }
+
+    override suspend fun updatePunchShiftInfo(
+        punchUuid: String,
+        shiftId: Int?,
+        shiftName: String?,
+        shiftDate: String?
+    ) {
+        punchDao.updatePunchShiftInfo(punchUuid, shiftId, shiftName, shiftDate)
+    }
+
     override suspend fun upsertDaySummaries(summaries: List<DaySummary>) {
         if (summaries.isEmpty()) return
 
         val mergedEntities = summaries.map { summary ->
             val existing = daySummaryDao.getDaySummaryDirect(summary.userId, summary.dateLocal)
             val localPunches = punchDao.getPunchesForDateDirect(summary.userId, summary.dateLocal)
+                .filter { it.syncStatus != SyncStatus.REJECTED.name }
             val serverEntity = summary.toEntity()
+
+            // If server cleared the day (e.g. supervisor deleted punches) and no unsynced local punches remain,
+            // refresh local state to match server.
+            val hasUnsyncedLocal = localPunches.any {
+                it.syncStatus == SyncStatus.PENDING.name || it.syncStatus == SyncStatus.FAILED.name
+            }
+            if (serverEntity.inTimeUtc == null && serverEntity.outTimeUtc == null && !hasUnsyncedLocal) {
+                punchDao.deleteSyncedSelfPunchesForDate(summary.userId, summary.dateLocal)
+                return@map serverEntity
+            }
 
             val hasLocalOutPunch = localPunches.any { it.type == "OUT" }
             val localOutTime = if (hasLocalOutPunch) {

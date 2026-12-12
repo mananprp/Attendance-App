@@ -131,26 +131,26 @@ export const AttendanceLogsView: React.FC<AttendanceLogsViewProps> = ({ sites, s
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Summary Strip */}
       {summary && (
-        <div className="stats-grid">
-          <div className="stat-card">
+        <div className="stats-grid" style={{ marginBottom: 0 }}>
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
             <div className="stat-value">{summary.present}</div>
             <div className="stat-label">Present</div>
           </div>
-          <div className="stat-card">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
             <div className="stat-value">{summary.absent}</div>
             <div className="stat-label">Absent</div>
           </div>
-          <div className="stat-card">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
             <div className="stat-value" style={{ color: summary.missed > 0 ? 'var(--error)' : undefined }}>
               {summary.missed}
             </div>
             <div className="stat-label">Missed Punches</div>
           </div>
-          <div className="stat-card">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
             <div className="stat-value">{summary.total_hours.toFixed(1)}h</div>
             <div className="stat-label">Total Hours</div>
           </div>
-          <div className="stat-card">
+          <div className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
             <div className="stat-value">{summary.proxy_punches}</div>
             <div className="stat-label">Supervisor-Marked</div>
           </div>
@@ -158,7 +158,7 @@ export const AttendanceLogsView: React.FC<AttendanceLogsViewProps> = ({ sites, s
       )}
 
       {/* Filter Bar */}
-      <div className="card">
+      <div className="card" style={{ padding: '18px 22px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -380,6 +380,7 @@ export const AttendanceLogsView: React.FC<AttendanceLogsViewProps> = ({ sites, s
         record={drawerRecord}
         session={session}
         onClose={() => setDrawerRecord(null)}
+        onPunchDeleted={loadData}
       />
     </div>
   );

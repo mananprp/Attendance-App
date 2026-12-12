@@ -19,11 +19,22 @@ import com.company.attendance.core.network.model.UpdateUserRequestDto
 import com.company.attendance.core.network.model.UpdateSiteRequestDto
 import com.company.attendance.core.network.model.UserMeResponseDto
 import com.company.attendance.core.network.model.AdminActionResponseDto
+import com.company.attendance.core.network.model.AdminSiteShiftDto
+import com.company.attendance.core.network.model.CreateShiftRequestDto
+import com.company.attendance.core.network.model.DeletePunchRequestDto
+import com.company.attendance.core.network.model.DeletePunchResponseDto
+import com.company.attendance.core.network.model.ManpowerPageResponseDto
+import com.company.attendance.core.network.model.ManpowerSiteDto
+import com.company.attendance.core.network.model.TodayByShiftResponseDto
+import com.company.attendance.core.network.model.TodaySiteShiftsResponseDto
+import com.company.attendance.core.network.model.UpdateShiftRequestDto
+import com.company.attendance.core.network.model.UpsertManpowerRequestDto
 import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
@@ -77,6 +88,63 @@ interface AttendanceApiService {
     suspend fun getMonthlyAttendance(
         @Query("month") month: String
     ): Response<MonthlyAttendanceResponseDto>
+
+    @GET("attendance/shifts/today")
+    suspend fun getTodaySiteShifts(
+        @Query("site_code") siteCode: String
+    ): Response<TodaySiteShiftsResponseDto>
+
+    @HTTP(method = "DELETE", path = "admin/punches/{punchUuid}", hasBody = true)
+    suspend fun deletePunch(
+        @Path("punchUuid") punchUuid: String,
+        @Body request: DeletePunchRequestDto
+    ): Response<DeletePunchResponseDto>
+
+    @GET("admin/reports/manpower/today-by-shift")
+    suspend fun getTodayByShift(
+        @Query("site_codes") siteCodes: String? = null
+    ): Response<TodayByShiftResponseDto>
+
+    @GET("admin/shifts")
+    suspend fun getShifts(
+        @Query("site_code") siteCode: String? = null,
+        @Query("include_inactive") includeInactive: Boolean = true
+    ): Response<List<AdminSiteShiftDto>>
+
+    @POST("admin/shifts")
+    suspend fun createShift(
+        @Body request: CreateShiftRequestDto
+    ): Response<AdminSiteShiftDto>
+
+    @PATCH("admin/shifts/{id}")
+    suspend fun updateShift(
+        @Path("id") id: Int,
+        @Body request: UpdateShiftRequestDto
+    ): Response<AdminSiteShiftDto>
+
+    @PATCH("admin/shifts/{id}/deactivate")
+    suspend fun deactivateShift(
+        @Path("id") id: Int
+    ): Response<AdminSiteShiftDto>
+
+    @PATCH("admin/shifts/{id}/activate")
+    suspend fun activateShift(
+        @Path("id") id: Int
+    ): Response<AdminSiteShiftDto>
+
+    @GET("admin/manpower/sites")
+    suspend fun getManpowerSites(): Response<List<ManpowerSiteDto>>
+
+    @GET("admin/manpower")
+    suspend fun getManpower(
+        @Query("site_code") siteCode: String,
+        @Query("date") date: String? = null
+    ): Response<ManpowerPageResponseDto>
+
+    @PUT("admin/manpower")
+    suspend fun saveManpower(
+        @Body request: UpsertManpowerRequestDto
+    ): Response<ManpowerPageResponseDto>
 
     @GET("models/manifest")
     suspend fun getModelManifest(): Response<ModelManifestResponseDto>

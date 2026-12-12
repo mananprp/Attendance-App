@@ -7,7 +7,7 @@ export class LoginRequestDto {
   @IsNotEmpty()
   user_id: string;
 
-  @ApiProperty({ example: 'Password@123', description: 'User password' })
+  @ApiProperty({ example: '<password>', description: 'User password' })
   @IsString()
   @IsNotEmpty()
   password: string;

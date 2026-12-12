@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.company.attendance.core.database.dao.PunchDao
 import com.company.attendance.core.database.dao.PunchEvidenceDao
+import com.company.attendance.core.interfaces.SyncScheduler
 import com.company.attendance.core.model.SyncStatus
 import com.company.attendance.core.network.AttendanceApiService
 import com.company.attendance.core.network.PresignedUploadHelper
@@ -34,7 +35,8 @@ class PunchEvidenceUploadWorker @AssistedInject constructor(
     private val punchDao: PunchDao,
     private val apiService: AttendanceApiService,
     private val presignedUploadHelper: PresignedUploadHelper,
-    private val tokenStorage: TokenStorage
+    private val tokenStorage: TokenStorage,
+    private val syncScheduler: SyncScheduler
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -145,6 +147,8 @@ class PunchEvidenceUploadWorker @AssistedInject constructor(
             }
         }
 
+        runCatching { syncScheduler.refreshPendingCount() }
+
         return if (allDone) Result.success() else Result.retry()
     }
 
@@ -152,7 +156,7 @@ class PunchEvidenceUploadWorker @AssistedInject constructor(
         private const val TAG = "PunchEvidenceWorker"
         const val UNIQUE_WORK_NAME = "punch_evidence_upload"
 
-        fun enqueue(context: Context) {
+        fun enqueue(context: Context, replace: Boolean = false) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -164,7 +168,7 @@ class PunchEvidenceUploadWorker @AssistedInject constructor(
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 req
             )
         }

@@ -96,7 +96,7 @@ describe('AdminController', () => {
         name: 'AUDITOR',
         permissions: ['audit.view'],
       });
-      expect(permissionsService.updateRole).toHaveBeenCalledWith(5, { description: 'Updated' });
+      expect(permissionsService.updateRole).toHaveBeenCalledWith(5, { description: 'Updated' }, undefined);
       expect(permissionsService.deleteRole).toHaveBeenCalledWith(5);
     });
   });

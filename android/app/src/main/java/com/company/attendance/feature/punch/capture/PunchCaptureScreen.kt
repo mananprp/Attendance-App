@@ -21,13 +21,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -144,23 +149,36 @@ fun PunchCaptureScreen(
     val context = LocalContext.current
     var isFlashEnabled by remember { mutableStateOf(false) }
     var isTorchEnabled by remember { mutableStateOf(false) }
+    var useBackCamera by remember(isProxy) { mutableStateOf(isProxy) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var boundCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
     var isAutoTriggered by remember { mutableStateOf(false) }
     var userManuallyToggled by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isTorchEnabled, boundCamera) {
-        if (isProxy) {
+    LaunchedEffect(isTorchEnabled, boundCamera, useBackCamera) {
+        if (useBackCamera) {
             runCatching { boundCamera?.cameraControl?.enableTorch(isTorchEnabled) }
+        } else {
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
         }
     }
 
-    // Screen brightness override: sets 100% full brightness when flash is enabled (self mode only)
-    DisposableEffect(isFlashEnabled, isProxy) {
-        val activity = context.findActivity()
-        val originalBrightness = activity?.window?.attributes?.screenBrightness
-            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    val isLiveCaptureStep = uiState.step == CaptureStep.INITIALIZING ||
+        uiState.step == CaptureStep.READY ||
+        uiState.step == CaptureStep.CAPTURING
 
-        if (!isProxy && isFlashEnabled) {
+    // Screen brightness override: sets 100% full brightness only while front camera + screen flash is active
+    DisposableEffect(isFlashEnabled, useBackCamera, isLiveCaptureStep) {
+        val activity = context.findActivity()
+        val prevBrightness = activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val restoreBrightness = if (prevBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            prevBrightness
+        }
+
+        if (!useBackCamera && isFlashEnabled && isLiveCaptureStep) {
             activity?.window?.let { window ->
                 val params = window.attributes
                 params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL // 1.0f
@@ -169,7 +187,7 @@ fun PunchCaptureScreen(
         } else {
             activity?.window?.let { window ->
                 val params = window.attributes
-                params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                params.screenBrightness = restoreBrightness
                 window.attributes = params
             }
         }
@@ -177,10 +195,10 @@ fun PunchCaptureScreen(
         onDispose {
             activity?.window?.let { window ->
                 val params = window.attributes
-                params.screenBrightness = originalBrightness
+                params.screenBrightness = restoreBrightness
                 window.attributes = params
             }
-            if (isProxy) {
+            if (useBackCamera) {
                 runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             }
         }
@@ -200,108 +218,124 @@ fun PunchCaptureScreen(
     ) {
         // 1. CameraX Preview Layer
         if (uiState.step == CaptureStep.READY || uiState.step == CaptureStep.CAPTURING || uiState.step == CaptureStep.INITIALIZING) {
-            AndroidView(
-                factory = { ctx ->
-                    val previewView = PreviewView(ctx)
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+            LaunchedEffect(useBackCamera, previewViewRef) {
+                val pv = previewViewRef ?: return@LaunchedEffect
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                cameraProviderFuture.addListener({
+                    val cameraProvider = cameraProviderFuture.get()
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(pv.surfaceProvider)
+                    }
 
-                    cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
+                    val imageAnalysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
 
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
-
-                        val imageAnalysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .build()
-
-                        imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                            try {
-                                // Auto low-light detection: sample Y-plane luminance if user hasn't manually toggled (self mode)
-                                if (!isProxy && !userManuallyToggled && !isAutoTriggered) {
-                                    val yPlane = imageProxy.planes.getOrNull(0)
-                                    if (yPlane != null) {
-                                        val buffer = yPlane.buffer
-                                        val rowStride = yPlane.rowStride
-                                        val pixelStride = yPlane.pixelStride
-                                        val w = imageProxy.width
-                                        val h = imageProxy.height
-                                        var sum = 0L
-                                        var count = 0
-                                        val step = 16
-                                        for (y in 0 until h step step) {
-                                            val rowOffset = y * rowStride
-                                            for (x in 0 until w step step) {
-                                                val idx = rowOffset + x * pixelStride
-                                                if (idx < buffer.limit()) {
-                                                    sum += (buffer.get(idx).toInt() and 0xFF)
-                                                    count++
-                                                }
+                    imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                        try {
+                            // Auto low-light detection: sample Y-plane luminance when using front camera
+                            if (!useBackCamera && !userManuallyToggled && !isAutoTriggered) {
+                                val yPlane = imageProxy.planes.getOrNull(0)
+                                if (yPlane != null) {
+                                    val buffer = yPlane.buffer
+                                    val rowStride = yPlane.rowStride
+                                    val pixelStride = yPlane.pixelStride
+                                    val w = imageProxy.width
+                                    val h = imageProxy.height
+                                    var sum = 0L
+                                    var count = 0
+                                    val step = 16
+                                    for (y in 0 until h step step) {
+                                        val rowOffset = y * rowStride
+                                        for (x in 0 until w step step) {
+                                            val idx = rowOffset + x * pixelStride
+                                            if (idx < buffer.limit()) {
+                                                sum += (buffer.get(idx).toInt() and 0xFF)
+                                                count++
                                             }
                                         }
-                                        if (count > 0 && (sum.toDouble() / count) < 50.0) {
-                                            ContextCompat.getMainExecutor(ctx).execute {
-                                                if (!userManuallyToggled) {
-                                                    isFlashEnabled = true
-                                                    isAutoTriggered = true
-                                                }
+                                    }
+                                    if (count > 0 && (sum.toDouble() / count) < 50.0) {
+                                        ContextCompat.getMainExecutor(context).execute {
+                                            if (!userManuallyToggled) {
+                                                isFlashEnabled = true
+                                                isAutoTriggered = true
                                             }
                                         }
                                     }
                                 }
-
-                                if (viewModel.shouldSampleNow()) {
-                                    val bitmap = CameraCaptureUtils.imageProxyToRotatedBitmap(imageProxy)
-                                    viewModel.onFrameSampled(bitmap)
-                                }
-                            } catch (_: Exception) {
-                            } finally {
-                                imageProxy.close()
                             }
-                        }
 
-                        val cameraSelector = if (isProxy) {
-                            if (cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
-                                CameraSelector.DEFAULT_BACK_CAMERA
-                            } else {
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            }
-                        } else {
-                            if (cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            } else {
-                                CameraSelector.DEFAULT_BACK_CAMERA
-                            }
-                        }
-
-                        try {
-                            cameraProvider.unbindAll()
-                            val cam = cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview,
-                                imageAnalysis
-                            )
-                            boundCamera = cam
-                            if (isProxy && isTorchEnabled) {
-                                cam.cameraControl.enableTorch(true)
+                            if (viewModel.shouldSampleNow()) {
+                                val bitmap = CameraCaptureUtils.imageProxyToRotatedBitmap(imageProxy)
+                                viewModel.onFrameSampled(bitmap)
                             }
                         } catch (_: Exception) {
+                        } finally {
+                            imageProxy.close()
                         }
-                    }, ContextCompat.getMainExecutor(ctx))
+                    }
 
-                    previewView
+                    val cameraSelector = if (useBackCamera) {
+                        if (cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                            CameraSelector.DEFAULT_BACK_CAMERA
+                        } else {
+                            CameraSelector.DEFAULT_FRONT_CAMERA
+                        }
+                    } else {
+                        if (cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
+                            CameraSelector.DEFAULT_FRONT_CAMERA
+                        } else {
+                            CameraSelector.DEFAULT_BACK_CAMERA
+                        }
+                    }
+
+                    try {
+                        cameraProvider.unbindAll()
+                        val cam = cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            cameraSelector,
+                            preview,
+                            imageAnalysis
+                        )
+                        boundCamera = cam
+                        if (useBackCamera && isTorchEnabled) {
+                            cam.cameraControl.enableTorch(true)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            }
+
+            AndroidView(
+                factory = { ctx ->
+                    PreviewView(ctx).also { previewViewRef = it }
                 },
                 modifier = Modifier.fillMaxSize()
             )
 
             // Oval Guide Overlay with Screen Flash Softbox
             FaceOvalGuideOverlay(
-                isScreenFlashActive = isFlashEnabled,
+                isScreenFlashActive = !useBackCamera && isFlashEnabled,
                 isCapturing = uiState.step == CaptureStep.CAPTURING,
                 modifier = Modifier.fillMaxSize()
             )
+
+            // Top-right Flip Camera Button (front <-> back)
+            IconButton(
+                onClick = { useBackCamera = !useBackCamera },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 52.dp, end = 16.dp)
+                    .size(44.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Cameraswitch,
+                    contentDescription = "Flip camera",
+                    tint = Color.White
+                )
+            }
         }
 
         // Top Controls: Premium Frosted Capsule
@@ -351,15 +385,14 @@ fun PunchCaptureScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "$targetUserId • ${targetSiteCode.ifBlank { "Site" }}",
+                                        text = targetUserId,
                                         style = AppTypographyTokens.Caption.copy(color = Color.White.copy(alpha = 0.75f))
                                     )
                                 }
                             }
                         }
                         Text(
-                            text = (if (punchType == PunchType.IN) "PUNCH IN" else "PUNCH OUT") +
-                                if (isProxy) " (PROXY)" else " VERIFICATION",
+                            text = (if (punchType == PunchType.IN) "PUNCH IN" else "PUNCH OUT") + " VERIFICATION",
                             style = AppTypographyTokens.Caption.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.2.sp,
@@ -409,11 +442,11 @@ fun PunchCaptureScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 1. Left: Torch (proxy back camera) or Screen Flash (self front camera)
-                val lightOn = if (isProxy) isTorchEnabled else isFlashEnabled
+                // 1. Left: Torch (back camera) or Screen Flash (front camera)
+                val lightOn = if (useBackCamera) isTorchEnabled else isFlashEnabled
                 Surface(
                     onClick = {
-                        if (isProxy) {
+                        if (useBackCamera) {
                             isTorchEnabled = !isTorchEnabled
                         } else {
                             userManuallyToggled = true
@@ -502,6 +535,61 @@ fun PunchCaptureScreen(
                             modifier = Modifier.size(22.dp),
                             tint = Color.White
                         )
+                    }
+                }
+            }
+        }
+
+        // Shift Picker Dialog (only when > 1 shift window matches punch time)
+        if (uiState.pendingShiftChoices.isNotEmpty()) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { viewModel.onCancelClicked() }) {
+                androidx.compose.material3.Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                        com.company.attendance.design.theme.AppDimensions.CardCornerRadius
+                    ),
+                    color = com.company.attendance.design.theme.AppSurface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        com.company.attendance.design.theme.AppBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Select Shift",
+                            style = AppTypographyTokens.Title,
+                            color = com.company.attendance.design.theme.AppPrimaryText
+                        )
+                        Text(
+                            text = "Choose the shift for this punch-in:",
+                            style = AppTypographyTokens.BodyMedium,
+                            color = com.company.attendance.design.theme.AppSecondaryText
+                        )
+                        uiState.pendingShiftChoices.forEach { matched ->
+                            val label = if (com.company.attendance.core.util.ShiftEvaluator.isUnbounded(matched.shift)) {
+                                "${matched.shift.name} (Anytime)"
+                            } else {
+                                "${matched.shift.name} (${matched.shift.startTime} - ${matched.shift.endTime})"
+                            }
+                            com.company.attendance.design.components.AppCompactButton(
+                                text = label,
+                                onClick = { viewModel.onSelectShift(matched) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            com.company.attendance.design.components.AttendanceTextButton(
+                                text = "Cancel",
+                                onClick = { viewModel.onCancelClicked() },
+                                color = com.company.attendance.design.theme.AppSecondaryText
+                            )
+                        }
                     }
                 }
             }

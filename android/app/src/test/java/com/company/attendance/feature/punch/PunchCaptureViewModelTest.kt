@@ -383,7 +383,7 @@ class PunchCaptureViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("Liveness Check Failed", state.failureTitle)
+        assertEquals("Check Failed", state.failureTitle)
         assertTrue(state.failureReason?.contains("No natural eye blinks") == true)
 
         coVerify(exactly = 0) {

@@ -27,6 +27,7 @@ fun AttendanceAppScaffold(
     startDestination: String = Screen.Home.route,
     isAdmin: Boolean = false,
     canUseTracking: Boolean = true,
+    canMarkOthers: Boolean = false,
     punchCoordinator: PunchCoordinator? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
@@ -68,6 +69,7 @@ fun AttendanceAppScaffold(
                         currentRoute = currentRoute,
                         isAdmin = isAdmin,
                         canUseTracking = canUseTracking,
+                        canMarkOthers = canMarkOthers,
                         isCenterPunchLoading = isCheckingGeofence,
                         onCenterPunchClick = {
                             if (punchCoordinator != null) {
@@ -93,6 +95,7 @@ fun AttendanceAppScaffold(
                 navController = navController,
                 startDestination = startDestination,
                 canUseTracking = canUseTracking,
+                canMarkOthers = canMarkOthers,
                 modifier = Modifier.padding(innerPadding)
             )
         }

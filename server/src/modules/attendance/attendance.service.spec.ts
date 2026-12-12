@@ -263,7 +263,7 @@ describe('AttendanceService', () => {
       expect(punchRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({
           matchScoreRaw: 0.49,
-          reviewFlags: 'FLAG_MARGINAL',
+          reviewFlags: 'FLAG_LOW_FRAME,FLAG_MARGINAL',
         }),
       );
 

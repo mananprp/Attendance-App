@@ -47,6 +47,7 @@ fun DayDetailSheetContent(
     status: DayStatus,
     timeUnverified: Boolean = false,
     syncStatus: SyncStatus? = null,
+    shiftName: String? = null,
     onCloseClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -85,6 +86,13 @@ fun DayDetailSheetContent(
                     DayStatusChip(status = status)
                     if (syncStatus != null) {
                         SyncStatusChip(status = syncStatus)
+                    }
+                    if (!shiftName.isNullOrBlank()) {
+                        Text(
+                            text = "Shift: $shiftName",
+                            style = AppTypographyTokens.Caption,
+                            color = AppSecondaryText
+                        )
                     }
                 }
             }

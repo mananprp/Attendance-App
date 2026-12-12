@@ -7,22 +7,26 @@ import {
   PunchEvidenceResponse,
   hasPermission,
 } from '../types';
-import { ExternalLink, MapPin, Shield, UserCheck, X } from 'lucide-react';
+import { ExternalLink, MapPin, Shield, Trash2, UserCheck, X } from 'lucide-react';
 
 interface AttendanceDayDrawerProps {
   record: AdminDailyAttendance | null;
   session: AuthSession;
   onClose: () => void;
+  onPunchDeleted?: () => void;
 }
 
 export const AttendanceDayDrawer: React.FC<AttendanceDayDrawerProps> = ({
   record,
   session,
   onClose,
+  onPunchDeleted,
 }) => {
   const canAudit = hasPermission(session.user, 'audit.view');
+  const canDelete = hasPermission(session.user, 'punches.delete');
   const [punches, setPunches] = useState<DayRawPunch[]>([]);
   const [loading, setLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [evidenceByPunch, setEvidenceByPunch] = useState<Record<string, PunchEvidenceResponse>>({});
 
@@ -71,6 +75,30 @@ export const AttendanceDayDrawer: React.FC<AttendanceDayDrawerProps> = ({
   }, [record, canAudit]);
 
   if (!record) return null;
+
+  const handleDeletePunch = async (p: DayRawPunch) => {
+    const reason = window.prompt(
+      `Delete ${p.type} punch (and its paired IN/OUT) for ${record.user_name} on ${record.date_local}?\n\nEnter required reason:`,
+    );
+    if (reason === null) return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setError('A reason is required to delete a punch.');
+      return;
+    }
+    try {
+      setDeletingId(p.punch_uuid);
+      setError(null);
+      await api.deletePunch(p.punch_uuid, trimmed);
+      const updated = await api.getDayPunchesForUser(record.user_id, record.date_local);
+      setPunches(updated);
+      onPunchDeleted?.();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete punch');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div
@@ -167,6 +195,17 @@ export const AttendanceDayDrawer: React.FC<AttendanceDayDrawerProps> = ({
                   >
                     Map <ExternalLink size={12} />
                   </a>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={deletingId === p.punch_uuid}
+                      onClick={() => handleDeletePunch(p)}
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginLeft: 'auto', color: 'var(--error)', padding: '2px 8px', fontSize: '0.75rem' }}
+                    >
+                      <Trash2 size={12} /> {deletingId === p.punch_uuid ? 'Deleting...' : 'Delete'}
+                    </button>
+                  )}
                 </div>
 
                 {canAudit && (
@@ -188,8 +227,12 @@ export const AttendanceDayDrawer: React.FC<AttendanceDayDrawerProps> = ({
                       Score: {p.match_score != null ? `${(p.match_score * 100).toFixed(1)}%` : '—'} | Raw:{' '}
                       {p.match_score_raw != null ? p.match_score_raw.toFixed(4) : '—'}
                     </div>
-                    <div>Frames: {p.frame_scores || '—'}</div>
-                    <div>Ref Hash: {p.ref_photo_hash || '—'}</div>
+                    <div style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                      Frames: {p.frame_scores ? p.frame_scores.split(',').join(', ') : '—'}
+                    </div>
+                    <div style={{ wordBreak: 'break-all', overflowWrap: 'anywhere' }}>
+                      Ref Hash: <span style={{ fontFamily: 'monospace' }}>{p.ref_photo_hash || '—'}</span>
+                    </div>
                     {ev?.status === 'AVAILABLE' && ev.frames.length > 0 && (
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 6 }}>
                         {ev.frames.map((f) => (

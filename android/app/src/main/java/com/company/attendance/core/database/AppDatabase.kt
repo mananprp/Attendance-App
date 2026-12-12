@@ -34,7 +34,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PunchEvidenceEntity::class,
         ProxyRosterEmployeeEntity::class
     ],
-    version = 9,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -183,6 +183,31 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_proxy_roster_site ON proxy_roster_cache(site_code)"
                 )
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE punches ADD COLUMN sync_error TEXT")
+                db.execSQL("ALTER TABLE punches ADD COLUMN sync_error_code TEXT")
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE proxy_roster_cache ADD COLUMN status_date_local TEXT")
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_config ADD COLUMN shifts_json TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE punches ADD COLUMN shift_id INTEGER")
+                db.execSQL("ALTER TABLE punches ADD COLUMN shift_name TEXT")
+                db.execSQL("ALTER TABLE punches ADD COLUMN shift_date TEXT")
+                db.execSQL("ALTER TABLE day_summary ADD COLUMN shift_id INTEGER")
+                db.execSQL("ALTER TABLE day_summary ADD COLUMN shift_name TEXT")
+                db.execSQL("ALTER TABLE proxy_roster_cache ADD COLUMN in_punch_uuid TEXT")
             }
         }
     }

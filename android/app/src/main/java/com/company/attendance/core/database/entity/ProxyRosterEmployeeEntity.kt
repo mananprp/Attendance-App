@@ -43,6 +43,12 @@ data class ProxyRosterEmployeeEntity(
     @ColumnInfo(name = "out_time_utc")
     val outTimeUtc: String? = null,
 
+    @ColumnInfo(name = "status_date_local")
+    val statusDateLocal: String? = null,
+
+    @ColumnInfo(name = "in_punch_uuid")
+    val inPunchUuid: String? = null,
+
     @ColumnInfo(name = "last_accessed_at")
     val lastAccessedAt: Long = System.currentTimeMillis(),
 

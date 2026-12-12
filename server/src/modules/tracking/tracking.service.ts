@@ -17,6 +17,7 @@ import {
   UserRole,
   EvidenceAccessKind,
   EvidenceAccessLogEntity,
+  SiteSupervisorEntity,
 } from '../../database/entities';
 import { StorageService } from '../storage/storage.service';
 import { StartTrackingSessionDto } from './dto/start-tracking-session.dto';
@@ -46,6 +47,9 @@ export class TrackingService {
     private readonly accessLogRepo?: Repository<EvidenceAccessLogEntity>,
     @Optional()
     private readonly permissionsService?: PermissionsService,
+    @Optional()
+    @InjectRepository(SiteSupervisorEntity)
+    private readonly siteSupervisorRepo?: Repository<SiteSupervisorEntity>,
   ) {}
 
   async startSession(userId: string, dto: StartTrackingSessionDto) {
@@ -246,6 +250,11 @@ export class TrackingService {
 
       const createdSites = await this.officeConfigRepo.find({ where: { createdBy: caller.userId } });
       createdSites.forEach((cs) => assignedCodes.add(cs.officeId));
+
+      if (this.siteSupervisorRepo) {
+        const supSites = await this.siteSupervisorRepo.find({ where: { userId: caller.userId } });
+        supSites.forEach((ss) => assignedCodes.add(ss.siteCode));
+      }
 
       const allUserSites = await this.userSiteRepo.find();
       const inScopeUserIds = new Set(

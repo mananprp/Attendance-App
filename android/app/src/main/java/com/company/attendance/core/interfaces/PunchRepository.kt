@@ -55,7 +55,11 @@ interface PunchRepository {
         refPhotoHash: String? = null,
         refPhotoVersion: Int? = null,
         frameScores: String? = null,
-        matchScoreRaw: Float? = null
+        matchScoreRaw: Float? = null,
+        shiftId: Int? = null,
+        shiftName: String? = null,
+        shiftDate: String? = null,
+        siteCode: String? = null
     ): Result<Punch>
 
     /**
@@ -77,6 +81,16 @@ interface PunchRepository {
      * Updates sync attempt count and failure state for failed uploads.
      */
     suspend fun markPunchSyncFailed(punchUuid: String, attemptCount: Int)
+
+    /**
+     * Marks a punch as permanently REJECTED (never retried) and rolls back local day summary.
+     */
+    suspend fun markPunchRejected(punchUuid: String, code: String?, reason: String?) {}
+
+    /**
+     * Updates confirmed shift metadata on a synced punch.
+     */
+    suspend fun updatePunchShiftInfo(punchUuid: String, shiftId: Int?, shiftName: String?, shiftDate: String?) {}
 
     /**
      * Inserts or replaces day summaries synced down from the server (e.g. on fresh login).

@@ -129,5 +129,11 @@ fun SyncStatusChip(
             contentColor = AppError,
             modifier = modifier
         )
+        SyncStatus.REJECTED -> StatusChip(
+            text = "Rejected",
+            containerColor = AppErrorTint,
+            contentColor = AppError,
+            modifier = modifier
+        )
     }
 }

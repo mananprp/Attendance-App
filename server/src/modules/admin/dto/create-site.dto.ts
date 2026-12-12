@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsNumber, IsOptional, IsInt, Min, Max } from 'class-validator';
+import { IsNotEmpty, IsString, IsNumber, IsOptional, IsInt, Min, Max, IsArray, ArrayMaxSize } from 'class-validator';
 
 export class CreateSiteDto {
   @ApiPropertyOptional({ example: 'REMOTE_SITE_02', description: 'Unique identifier / code for the office site (auto-generated if omitted)' })
@@ -44,4 +44,11 @@ export class CreateSiteDto {
   @IsInt()
   @Min(0)
   required_manpower?: number;
+
+  @ApiPropertyOptional({ example: ['EMP1002'], description: 'Supervisor user IDs (at most 2)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  supervisor_ids?: string[];
 }

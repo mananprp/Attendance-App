@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -52,7 +55,9 @@ enum class BottomNavItem(
     val route: String,
     val title: String,
     val outlineIconRes: Int,
-    val activeIconRes: Int
+    val activeIconRes: Int,
+    val outlineVector: ImageVector? = null,
+    val activeVector: ImageVector? = null
 ) {
     HOME(
         route = "home",
@@ -65,6 +70,14 @@ enum class BottomNavItem(
         title = "Calendar",
         outlineIconRes = R.drawable.ic_findez_nav_schedule,
         activeIconRes = R.drawable.ic_findez_nav_schedule_active
+    ),
+    TEAM_ATTENDANCE(
+        route = "proxy_mark_attendance",
+        title = "Team",
+        outlineIconRes = 0,
+        activeIconRes = 0,
+        outlineVector = Icons.Outlined.Group,
+        activeVector = Icons.Filled.Group
     ),
     TRACKER(
         route = "tracker",
@@ -102,147 +115,75 @@ fun AttendanceBottomNavBar(
     isCenterPunchLoading: Boolean = false,
     onCenterPunchClick: () -> Unit = { onNavigateToRoute("home") },
     isAdmin: Boolean = false, // Maintained for signature compatibility
-    canUseTracking: Boolean = true
+    canUseTracking: Boolean = true,
+    canMarkOthers: Boolean = false
 ) {
     val navHeight = 64.dp
-    val centerButtonSize = 56.dp
-    val protrusion = 18.dp
 
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(navHeight + protrusion),
-        contentAlignment = Alignment.BottomCenter
+            .height(navHeight),
+        color = AppSurface
     ) {
-        // Base Navigation Bar surface
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(navHeight),
-            color = AppSurface
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // 1dp top divider
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(AppDimensions.DividerThickness)
-                        .background(AppBorder)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1dp top divider
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(AppDimensions.DividerThickness)
+                    .background(AppBorder)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = AppDimensions.Spacing8),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 1. Home Item
+                NavBarItemView(
+                    item = BottomNavItem.HOME,
+                    isSelected = currentRoute == BottomNavItem.HOME.route,
+                    onClick = { onNavigateToRoute(BottomNavItem.HOME.route) },
+                    modifier = Modifier.weight(1f)
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = AppDimensions.Spacing8),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // 1. Home Item
+                // 2. Calendar Item
+                NavBarItemView(
+                    item = BottomNavItem.CALENDAR,
+                    isSelected = currentRoute == BottomNavItem.CALENDAR.route,
+                    onClick = { onNavigateToRoute(BottomNavItem.CALENDAR.route) },
+                    modifier = Modifier.weight(1f)
+                )
+
+                // 3. Team Attendance Item (only when permitted via attendance.mark_others)
+                if (canMarkOthers) {
                     NavBarItemView(
-                        item = BottomNavItem.HOME,
-                        isSelected = currentRoute == BottomNavItem.HOME.route,
-                        onClick = { onNavigateToRoute(BottomNavItem.HOME.route) },
+                        item = BottomNavItem.TEAM_ATTENDANCE,
+                        isSelected = currentRoute == BottomNavItem.TEAM_ATTENDANCE.route,
+                        onClick = { onNavigateToRoute(BottomNavItem.TEAM_ATTENDANCE.route) },
                         modifier = Modifier.weight(1f)
                     )
+                }
 
-                    // 2. Calendar Item
+                // 4. Tracker Item (only when permitted via tracking.use)
+                if (canUseTracking) {
                     NavBarItemView(
-                        item = BottomNavItem.CALENDAR,
-                        isSelected = currentRoute == BottomNavItem.CALENDAR.route,
-                        onClick = { onNavigateToRoute(BottomNavItem.CALENDAR.route) },
+                        item = BottomNavItem.TRACKER,
+                        isSelected = currentRoute == BottomNavItem.TRACKER.route,
+                        onClick = { onNavigateToRoute(BottomNavItem.TRACKER.route) },
                         modifier = Modifier.weight(1f)
                     )
-
-                    // Center Placeholder spacing for raised punch button
-                    Spacer(modifier = Modifier.weight(1.1f))
-
-                    // 3. Tracker Item (only when permitted via tracking.use)
-                    if (canUseTracking) {
-                        NavBarItemView(
-                            item = BottomNavItem.TRACKER,
-                            isSelected = currentRoute == BottomNavItem.TRACKER.route,
-                            onClick = { onNavigateToRoute(BottomNavItem.TRACKER.route) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // 4. Settings Item (expands to keep center punch button centered when Tracker is hidden)
-                    NavBarItemView(
-                        item = BottomNavItem.SETTINGS,
-                        isSelected = currentRoute == BottomNavItem.SETTINGS.route || currentRoute == "admin_panel",
-                        onClick = { onNavigateToRoute(BottomNavItem.SETTINGS.route) },
-                        modifier = Modifier.weight(if (canUseTracking) 1f else 2f)
-                    )
                 }
-            }
-        }
 
-        // Protruding Center Punch Button
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .size(centerButtonSize)
-                .clip(CircleShape)
-                .background(
-                    when (centerPunchState) {
-                        CenterPunchState.BLOCKED -> AppDisabled
-                        CenterPunchState.COMPLETE -> AppSurface
-                        else -> AppAccent
-                    }
+                // 4. Settings Item
+                NavBarItemView(
+                    item = BottomNavItem.SETTINGS,
+                    isSelected = currentRoute == BottomNavItem.SETTINGS.route || currentRoute == "admin_panel",
+                    onClick = { onNavigateToRoute(BottomNavItem.SETTINGS.route) },
+                    modifier = Modifier.weight(1f)
                 )
-                .then(
-                    if (centerPunchState == CenterPunchState.COMPLETE) {
-                        Modifier.border(2.dp, AppAccent, CircleShape)
-                    } else if (centerPunchState == CenterPunchState.BLOCKED) {
-                        Modifier.border(1.dp, AppBorder, CircleShape)
-                    } else Modifier
-                )
-                .clickable(
-                    enabled = centerPunchState != CenterPunchState.BLOCKED && !isCenterPunchLoading,
-                    onClick = onCenterPunchClick
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isCenterPunchLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    color = AppOnAccent,
-                    strokeWidth = 2.5.dp
-                )
-            } else {
-                when (centerPunchState) {
-                    CenterPunchState.PUNCH_IN -> {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_findez_punch_in),
-                            contentDescription = "Punch In",
-                            tint = AppOnAccent,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    CenterPunchState.PUNCH_OUT -> {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_findez_punch_out),
-                            contentDescription = "Punch Out",
-                            tint = AppOnAccent,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    CenterPunchState.COMPLETE -> {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = "Punch Completed",
-                            tint = AppAccent,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    CenterPunchState.BLOCKED -> {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_findez_punch_in),
-                            contentDescription = "Punch Disabled",
-                            tint = AppDisabledText,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
             }
         }
     }
@@ -282,12 +223,22 @@ private fun NavBarItemView(
         Spacer(modifier = Modifier.height(6.dp))
 
         // Icon
-        Icon(
-            painter = painterResource(id = if (isSelected) item.activeIconRes else item.outlineIconRes),
-            contentDescription = item.title,
-            tint = if (isSelected) AppAccent else AppSecondaryText,
-            modifier = Modifier.size(22.dp)
-        )
+        val vec = if (isSelected) item.activeVector else item.outlineVector
+        if (vec != null) {
+            Icon(
+                imageVector = vec,
+                contentDescription = item.title,
+                tint = if (isSelected) AppAccent else AppSecondaryText,
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            Icon(
+                painter = painterResource(id = if (isSelected) item.activeIconRes else item.outlineIconRes),
+                contentDescription = item.title,
+                tint = if (isSelected) AppAccent else AppSecondaryText,
+                modifier = Modifier.size(22.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 

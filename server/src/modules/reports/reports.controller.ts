@@ -33,6 +33,20 @@ export class ReportsController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true }) res: Response,
   ) {
+    if (query.format === 'xlsx') {
+      const buf = await this.reportsService.buildDailyWorkbook(user, query);
+      const scope = query.site_codes ? query.site_codes.replace(/[^A-Za-z0-9_-]/g, '_') : 'global';
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="manpower_daily_${scope}_${query.date || 'today'}.xlsx"`,
+      );
+      res.send(buf);
+      return;
+    }
     const report = await this.reportsService.getDailyReport(user, query);
     if (query.format === 'csv') {
       const csv = this.reportsService.dailyReportToCsv(report);
@@ -80,6 +94,20 @@ export class ReportsController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true }) res: Response,
   ) {
+    if (query.format === 'xlsx') {
+      const buf = await this.reportsService.buildRangeWorkbook(user, query);
+      const scope = query.site_codes ? query.site_codes.replace(/[^A-Za-z0-9_-]/g, '_') : 'global';
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="manpower_range_${scope}_${query.from || 'from'}_${query.to || 'to'}.xlsx"`,
+      );
+      res.send(buf);
+      return;
+    }
     const report = await this.reportsService.getSummaryReport(user, query);
     if (query.format === 'csv') {
       const csv = this.reportsService.summaryReportToCsv(report);
@@ -115,5 +143,38 @@ export class ReportsController {
       return;
     }
     return report;
+  }
+
+  @Get('shortage')
+  @ApiOperation({ summary: 'Shift-wise manpower shortage report with GREEN/YELLOW/RED/UPCOMING flags' })
+  async getShortageReport(
+    @Query('date') date: string | undefined,
+    @Query('site_codes') siteCodes: string | undefined,
+    @Query('format') format: 'json' | 'csv' | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const report = await this.reportsService.getShortageReport(user, date, siteCodes);
+    if (format === 'csv') {
+      const csv = this.reportsService.shortageReportToCsv(report);
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="shortage_report_${report.date}.csv"`,
+      );
+      res.send(csv);
+      return;
+    }
+    return report;
+  }
+
+  @Get('today-by-shift')
+  @ApiOperation({ summary: "Today's attendance for accessible sites grouped by shift, including rejections and OT" })
+  async getTodayByShift(
+    @Query('date') date: string | undefined,
+    @Query('site_codes') siteCodes: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.reportsService.getTodayByShift(user, date, siteCodes);
   }
 }

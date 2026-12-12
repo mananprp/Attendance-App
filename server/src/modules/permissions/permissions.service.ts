@@ -21,6 +21,7 @@ import {
 export interface RoleAccessInfo {
   permissions: string[];
   captureEvidence: boolean;
+  countsTowardsManpower: boolean;
 }
 
 export interface RoleDto {
@@ -29,6 +30,7 @@ export interface RoleDto {
   description: string | null;
   is_system: boolean;
   capture_evidence: boolean;
+  counts_towards_manpower: boolean;
   permissions: string[];
   user_count: number;
 }
@@ -74,6 +76,7 @@ export class PermissionsService implements OnModuleInit {
           description: def.description,
           isSystem: true,
           captureEvidence: false,
+          countsTowardsManpower: def.countsTowardsManpower,
         }),
       );
       if (def.permissions.length > 0) {
@@ -116,14 +119,20 @@ export class PermissionsService implements OnModuleInit {
       access = {
         permissions: [...ALL_PERMISSION_KEYS],
         captureEvidence: Boolean(role?.captureEvidence),
+        countsTowardsManpower: role ? Boolean(role.countsTowardsManpower) : false,
       };
     } else if (role) {
       access = {
         permissions: (role.permissions || []).map((p) => p.permission),
         captureEvidence: Boolean(role.captureEvidence),
+        countsTowardsManpower: Boolean(role.countsTowardsManpower),
       };
     } else {
-      access = { permissions: [], captureEvidence: false };
+      access = {
+        permissions: [],
+        captureEvidence: false,
+        countsTowardsManpower: normalized === UserRole.EMPLOYEE,
+      };
     }
 
     this.cache.set(normalized, { value: access, expiresAt: now + CACHE_TTL_MS });
@@ -175,6 +184,7 @@ export class PermissionsService implements OnModuleInit {
       description: r.description ?? null,
       is_system: Boolean(r.isSystem),
       capture_evidence: Boolean(r.captureEvidence),
+      counts_towards_manpower: Boolean(r.countsTowardsManpower),
       permissions:
         r.name === UserRole.SUPER_ADMIN
           ? [...ALL_PERMISSION_KEYS]
@@ -188,6 +198,7 @@ export class PermissionsService implements OnModuleInit {
     description?: string | null;
     permissions?: string[];
     capture_evidence?: boolean;
+    counts_towards_manpower?: boolean;
   }): Promise<RoleDto> {
     const normalizedName = (input.name || '').trim().toUpperCase();
     if (!ROLE_NAME_REGEX.test(normalizedName)) {
@@ -212,6 +223,10 @@ export class PermissionsService implements OnModuleInit {
         description: input.description?.trim() || null,
         isSystem: false,
         captureEvidence: Boolean(input.capture_evidence),
+        countsTowardsManpower:
+          input.counts_towards_manpower !== undefined
+            ? Boolean(input.counts_towards_manpower)
+            : true,
       }),
     );
 
@@ -230,6 +245,7 @@ export class PermissionsService implements OnModuleInit {
       description: saved.description ?? null,
       is_system: false,
       capture_evidence: Boolean(saved.captureEvidence),
+      counts_towards_manpower: Boolean(saved.countsTowardsManpower),
       permissions: validatedPerms,
       user_count: 0,
     };
@@ -242,7 +258,9 @@ export class PermissionsService implements OnModuleInit {
       description?: string | null;
       permissions?: string[];
       capture_evidence?: boolean;
+      counts_towards_manpower?: boolean;
     },
+    callerRole?: string,
   ): Promise<RoleDto> {
     const role = await this.roleRepository.findOne({
       where: { id },
@@ -256,7 +274,30 @@ export class PermissionsService implements OnModuleInit {
     }
 
     if (role.name === UserRole.SUPER_ADMIN) {
-      // SUPER_ADMIN cannot be edited (except capture_evidence? Section 4.3 says: "SUPER_ADMIN cannot be edited")
+      const isEvidenceOnlyToggle =
+        input.capture_evidence !== undefined &&
+        input.name === undefined &&
+        input.description === undefined &&
+        input.permissions === undefined &&
+        input.counts_towards_manpower === undefined;
+      const isCallerSuperAdmin =
+        (callerRole || '').trim().toUpperCase() === UserRole.SUPER_ADMIN;
+      if (isEvidenceOnlyToggle && isCallerSuperAdmin) {
+        role.captureEvidence = Boolean(input.capture_evidence);
+        await this.roleRepository.save(role);
+        this.invalidateCache(role.name);
+        const userCount = await this.userRepository.count({ where: { role: role.name } });
+        return {
+          id: role.id,
+          name: role.name,
+          description: role.description ?? null,
+          is_system: role.isSystem,
+          capture_evidence: role.captureEvidence,
+          counts_towards_manpower: Boolean(role.countsTowardsManpower),
+          permissions: ALL_PERMISSION_KEYS,
+          user_count: userCount,
+        };
+      }
       throw new ForbiddenException({
         code: 'SYSTEM_ROLE_LOCKED',
         message: 'The SUPER_ADMIN role cannot be modified.',
@@ -297,6 +338,9 @@ export class PermissionsService implements OnModuleInit {
     if (input.capture_evidence !== undefined) {
       role.captureEvidence = Boolean(input.capture_evidence);
     }
+    if (input.counts_towards_manpower !== undefined) {
+      role.countsTowardsManpower = Boolean(input.counts_towards_manpower);
+    }
 
     const saved = await this.roleRepository.save(role);
 
@@ -323,6 +367,7 @@ export class PermissionsService implements OnModuleInit {
       description: saved.description ?? null,
       is_system: Boolean(saved.isSystem),
       capture_evidence: Boolean(saved.captureEvidence),
+      counts_towards_manpower: Boolean(saved.countsTowardsManpower),
       permissions: finalPermissions,
       user_count: userCount,
     };

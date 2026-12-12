@@ -43,6 +43,7 @@ import { AdminDailyAttendanceDto } from './dto/admin-daily-attendance.dto';
 import { AdminAuditFilterDto } from './dto/admin-audit-filter.dto';
 import { AdminAuditPunchesResponseDto } from './dto/admin-audit-punch.dto';
 import { UpdateAppVersionDto } from './dto/update-app-version.dto';
+import { UpdatePunchPolicyDto } from './dto/update-punch-policy.dto';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 
@@ -62,6 +63,13 @@ export class AdminController {
   @ApiResponse({ status: 200, type: [AdminSiteDto] })
   async getSites(@CurrentUser() user: AuthenticatedUser): Promise<AdminSiteDto[]> {
     return this.adminService.getSites(user);
+  }
+
+  @Get('sites/supervisor-candidates')
+  @RequirePermissions('sites.manage')
+  @ApiOperation({ summary: 'List active users who can be assigned as site supervisors' })
+  async getSupervisorCandidates() {
+    return this.adminService.getSupervisorCandidates();
   }
 
   @Post('sites')
@@ -250,6 +258,17 @@ export class AdminController {
     return this.adminService.getAllPunches(filter, user);
   }
 
+  @Delete('punches/:punchUuid')
+  @RequirePermissions('punches.delete')
+  @ApiOperation({ summary: 'Soft-delete a punch (IN and its OUT) for the current shift date' })
+  async deletePunch(
+    @Param('punchUuid') punchUuid: string,
+    @Body('reason') reason: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.deletePunch(punchUuid, reason, user);
+  }
+
   @Get('punches/export')
   @RequirePermissions('punches.export')
   @ApiOperation({ summary: 'Export punches to CSV with optional filtering' })
@@ -360,6 +379,20 @@ export class AdminController {
     return this.adminService.updateAppVersionConfig(dto);
   }
 
+  @Get('settings/punch-policy')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Get punch score & minimum app version policy settings' })
+  async getPunchPolicySettings() {
+    return this.adminService.getPunchPolicySettings();
+  }
+
+  @Patch('settings/punch-policy')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Update punch score & minimum app version policy settings' })
+  async updatePunchPolicySettings(@Body() dto: UpdatePunchPolicyDto) {
+    return this.adminService.updatePunchPolicySettings(dto);
+  }
+
   @Get('permissions')
   @RequirePermissions('roles.manage')
   @ApiOperation({ summary: 'List the permission catalog' })
@@ -387,8 +420,9 @@ export class AdminController {
   async updateRole(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateRoleDto,
+    @CurrentUser() user?: AuthenticatedUser,
   ) {
-    return this.permissionsService.updateRole(id, dto);
+    return this.permissionsService.updateRole(id, dto, user?.role);
   }
 
   @Delete('roles/:id')

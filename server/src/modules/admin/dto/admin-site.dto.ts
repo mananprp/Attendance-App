@@ -33,4 +33,7 @@ export class AdminSiteDto {
 
   @ApiProperty({ example: 12 })
   current_manpower: number;
+
+  @ApiProperty({ required: false, type: [Object] })
+  supervisors?: { user_id: string; name: string }[];
 }

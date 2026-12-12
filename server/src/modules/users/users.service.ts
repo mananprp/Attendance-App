@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,6 +12,7 @@ import { UserEntity } from '../../database/entities/user.entity';
 import { UserPhotoEntity } from '../../database/entities/user-photo.entity';
 import { UserSiteEntity } from '../../database/entities/user-site.entity';
 import { OfficeConfigEntity } from '../../database/entities/office-config.entity';
+import { SiteSupervisorEntity } from '../../database/entities/site-supervisor.entity';
 import {
   PhotoUploadResponseDto,
   PhotoDetailResponseDto,
@@ -70,6 +72,9 @@ export class UsersService {
     @InjectRepository(OfficeConfigEntity)
     private readonly officeConfigRepository: Repository<OfficeConfigEntity>,
     private readonly permissionsService: PermissionsService,
+    @Optional()
+    @InjectRepository(SiteSupervisorEntity)
+    private readonly siteSupervisorRepository?: Repository<SiteSupervisorEntity>,
   ) {}
 
   async getUserProfile(userId: string): Promise<UserProfileResponseDto> {
@@ -89,6 +94,10 @@ export class UsersService {
     const siteCodes = new Set<string>();
     siteCodes.add(user.siteCode);
     userSites.forEach((us) => siteCodes.add(us.siteCode));
+    if (this.siteSupervisorRepository) {
+      const supSites = await this.siteSupervisorRepository.find({ where: { userId } });
+      supSites.forEach((ss) => siteCodes.add(ss.siteCode));
+    }
 
     const allOffices = await this.officeConfigRepository.find();
     const officeMap = new Map(allOffices.map((o) => [o.officeId, o.name]));

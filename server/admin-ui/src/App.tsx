@@ -10,6 +10,7 @@ import { SitesView } from './components/SitesView';
 import { TrackingView } from './components/TrackingView';
 import { AuditView } from './components/AuditView';
 import { SettingsView } from './components/SettingsView';
+import { ManpowerView } from './components/ManpowerView';
 
 function isTabAllowed(user: AuthSession['user'], tab: AdminTab): boolean {
   switch (tab) {
@@ -19,6 +20,8 @@ function isTabAllowed(user: AuthSession['user'], tab: AdminTab): boolean {
         hasPermission(user, 'punches.view') ||
         hasPermission(user, 'reports.view')
       );
+    case 'manpower':
+      return hasPermission(user, 'manpower.manage');
     case 'users':
       return hasPermission(user, 'users.manage');
     case 'sites':
@@ -28,7 +31,11 @@ function isTabAllowed(user: AuthSession['user'], tab: AdminTab): boolean {
     case 'audit':
       return hasPermission(user, 'audit.view');
     case 'settings':
-      return hasPermission(user, 'settings.manage') || hasPermission(user, 'roles.manage');
+      return (
+        hasPermission(user, 'settings.manage') ||
+        hasPermission(user, 'roles.manage') ||
+        hasPermission(user, 'shifts.manage')
+      );
     default:
       return false;
   }
@@ -89,7 +96,7 @@ export function App() {
         loadSites();
       }
       if (!isTabAllowed(session.user, activeTab)) {
-        const order: AdminTab[] = ['punches', 'users', 'sites', 'tracking', 'audit', 'settings'];
+        const order: AdminTab[] = ['punches', 'manpower', 'users', 'sites', 'tracking', 'audit', 'settings'];
         const nextTab = order.find((t) => isTabAllowed(session.user, t)) || 'punches';
         if (nextTab !== activeTab) {
           setActiveTab(nextTab);
@@ -114,6 +121,9 @@ export function App() {
       <main className="main-content" style={{ flex: 1 }}>
         {activeTab === 'punches' && isTabAllowed(session.user, 'punches') && (
           <AttendanceView sites={sites} session={session} />
+        )}
+        {activeTab === 'manpower' && isTabAllowed(session.user, 'manpower') && (
+          <ManpowerView />
         )}
         {activeTab === 'users' && isTabAllowed(session.user, 'users') && (
           <UsersView sites={sites} currentUser={session.user} />

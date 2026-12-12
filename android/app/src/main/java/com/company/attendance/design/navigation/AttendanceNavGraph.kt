@@ -35,6 +35,7 @@ fun AttendanceNavGraph(
     modifier: Modifier = Modifier,
     startDestination: String = Screen.Login.route,
     canUseTracking: Boolean = true,
+    canMarkOthers: Boolean = false,
     loginScreen: (@Composable (onLoginSuccess: () -> Unit) -> Unit)? = null,
     onboardingScreen: (@Composable (onOnboardingComplete: () -> Unit) -> Unit)? = null,
     modelDownloadScreen: (@Composable (onDownloadComplete: () -> Unit) -> Unit)? = null,
@@ -235,6 +236,9 @@ fun AttendanceNavGraph(
                     onNavigateToAdminPanel = {
                         navController.navigate(Screen.AdminPanel.route)
                     },
+                    onNavigateToShiftsManpower = {
+                        navController.navigate(Screen.ShiftsManpower.route)
+                    },
                     onNavigateToProxyMarkAttendance = {
                         navController.navigate(Screen.ProxyMarkAttendance.route)
                     }
@@ -250,25 +254,43 @@ fun AttendanceNavGraph(
             )
         }
 
-        composable(Screen.ProxyMarkAttendance.route) {
-            com.company.attendance.feature.proxy.ProxyMarkAttendanceScreen(
-                onBack = { navController.popBackStack() },
-                onLaunchCapture = { punchType, targetUserId, targetUserName, targetSiteCode, lat, lng, dist ->
-                    navController.navigate(
-                        Screen.PunchCapture.createRoute(
-                            punchType = punchType,
-                            locationType = "OFFICE",
-                            latitude = lat,
-                            longitude = lng,
-                            distanceMeters = dist,
-                            isProxy = true,
-                            targetUserId = targetUserId,
-                            targetUserName = targetUserName,
-                            targetSiteCode = targetSiteCode
-                        )
-                    )
+        composable(Screen.ShiftsManpower.route) {
+            com.company.attendance.feature.shifts.ShiftsManpowerScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
                 }
             )
+        }
+
+        composable(Screen.ProxyMarkAttendance.route) {
+            if (!canMarkOthers) {
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
+            } else {
+                com.company.attendance.feature.proxy.ProxyMarkAttendanceScreen(
+                    showBackButton = false,
+                    onBack = { navController.popBackStack() },
+                    onLaunchCapture = { punchType, targetUserId, targetUserName, targetSiteCode, locationType, lat, lng, dist ->
+                        navController.navigate(
+                            Screen.PunchCapture.createRoute(
+                                punchType = punchType,
+                                locationType = locationType,
+                                latitude = lat,
+                                longitude = lng,
+                                distanceMeters = dist,
+                                isProxy = true,
+                                targetUserId = targetUserId,
+                                targetUserName = targetUserName,
+                                targetSiteCode = targetSiteCode
+                            )
+                        )
+                    }
+                )
+            }
         }
 
         composable(Screen.ComponentGallery.route) {

@@ -34,6 +34,9 @@ data class AppConfigEntity(
     @ColumnInfo(name = "assigned_sites_json")
     val assignedSitesJson: String = "[]",
 
+    @ColumnInfo(name = "shifts_json")
+    val shiftsJson: String = "[]",
+
     @ColumnInfo(name = "min_frames_passing")
     val minFramesPassing: Int = 2,
 

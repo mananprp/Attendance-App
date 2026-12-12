@@ -723,7 +723,7 @@ class HomeViewModel @Inject constructor(
 
             when (locationStatus) {
                 is LocationStatus.Fix -> {
-                    if (locationStatus.isInside) {
+                    if (locationStatus.isInside || tokenStorage.canRoamingPunch()) {
                         val userId = tokenStorage.getUserId() ?: ""
 
                         // Instant offline reference check: no network calls on punch click.
@@ -739,12 +739,14 @@ class HomeViewModel @Inject constructor(
                             punchRepository.resolvePastMissedPunches(userId, todayDateLocal)
                         }
 
+                        val resolvedLocationType = if (locationStatus.isInside) "OFFICE" else "NEW_LOCATION"
                         _navigationEvents.send(
                             HomeNavigationEvent.NavigateToPunchCapture(
                                 punchType = punchType,
                                 latitude = locationStatus.latitude,
                                 longitude = locationStatus.longitude,
-                                distanceMeters = locationStatus.distanceMeters
+                                distanceMeters = locationStatus.distanceMeters,
+                                locationType = resolvedLocationType
                             )
                         )
                     } else {

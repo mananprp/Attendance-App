@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
             val session by tokenStorage.sessionFlow.collectAsState()
             val isAdmin = session?.hasPermission("app.admin_panel") == true
             val canUseTracking = session?.hasPermission("tracking.use") == true
+            val canMarkOthers = session?.hasPermission("attendance.mark_others") == true
             val updateInfo by availableUpdate.collectAsState()
             val downloadState by updateDownloader.state.collectAsState()
             val forcedNotice by pendingForcedSignOutNotice.collectAsState()
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         startDestination = startDestination,
                         isAdmin = isAdmin,
                         canUseTracking = canUseTracking,
+                        canMarkOthers = canMarkOthers,
                         punchCoordinator = punchCoordinator
                     )
                 }
@@ -179,8 +181,10 @@ class MainActivity : ComponentActivity() {
                         evidenceCaptureEnabled = p.evidenceCaptureEnabled
                     )
                     if (tokenStorage.hasPermission("attendance.mark_others")) {
+                        com.company.attendance.sync.worker.ProxyRosterSyncWorker.schedulePeriodic(this@MainActivity)
                         proxyRosterCacheRepository.syncAllAccessibleSites()
                     } else {
+                        com.company.attendance.sync.worker.ProxyRosterSyncWorker.cancel(this@MainActivity)
                         proxyRosterCacheRepository.wipeAll()
                     }
                 }

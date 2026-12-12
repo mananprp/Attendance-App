@@ -22,4 +22,9 @@ export class UpdateRoleDto {
   @IsOptional()
   @IsBoolean()
   capture_evidence?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  counts_towards_manpower?: boolean;
 }

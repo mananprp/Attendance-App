@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
+import com.company.attendance.design.components.AttendanceTextField
 import com.company.attendance.design.components.PrimaryButton
 import com.company.attendance.design.components.SecondaryButton
 import com.company.attendance.design.theme.AppAccent
@@ -127,18 +126,10 @@ fun AddStopDialog(
 
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
 
-                OutlinedTextField(
+                AttendanceTextField(
                     value = stopName,
                     onValueChange = { stopName = it },
-                    placeholder = { Text("e.g. Site Visit #2, Cement Check", color = AppSecondaryText) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AppAccent,
-                        unfocusedBorderColor = AppBorder,
-                        focusedTextColor = AppPrimaryText,
-                        unfocusedTextColor = AppPrimaryText,
-                        cursorColor = AppAccent
-                    ),
+                    placeholder = "e.g. Site Visit #2, Cement Check",
                     modifier = Modifier.fillMaxWidth()
                 )
 
