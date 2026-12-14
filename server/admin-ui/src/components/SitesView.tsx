@@ -241,7 +241,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         radius_m: rad,
         match_threshold: Number(thresholdVal.toFixed(4)),
         required_manpower: editRequiredManpower.trim() ? parseInt(editRequiredManpower, 10) : null,
-        supervisor_ids: Array.from(new Set([editSupervisor1, editSupervisor2].filter(Boolean))),
       });
       setEditingSite(null);
       setActionSuccess(`Site '${editName.trim()}' updated successfully!`);
@@ -347,16 +346,16 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
           </div>
         )}
 
-        <div style={{ padding: '16px 24px', display: 'flex', gap: 12, alignItems: 'center', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
-            <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+        <div style={{ padding: '16px 24px', display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
+            <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none' }} />
             <input
               type="text"
-              placeholder="Search by site code or name..."
+              placeholder="Search by site name or code..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="form-input"
-              style={{ paddingLeft: 36, width: '100%' }}
+              className="input"
+              style={{ paddingLeft: 36, width: '100%', height: 38, borderRadius: 8 }}
             />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -378,21 +377,19 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
           <table className="data-table">
             <thead>
               <tr>
-                <th>Site Code</th>
                 <th>Site Name</th>
                 <th>GPS Coordinates</th>
                 <th>Geofence Radius</th>
                 <th>Face Threshold</th>
                 <th>Manpower (Working / Req)</th>
                 <th>Status</th>
-                <th>Timezone</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredSites.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
                     No office sites match the current filters.
                   </td>
                 </tr>
@@ -401,11 +398,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                   const isActive = site.is_active !== false;
                   return (
                     <tr key={site.office_id} style={{ opacity: isActive ? 1 : 0.65 }}>
-                      <td>
-                        <span style={{ fontWeight: 700, fontFamily: 'monospace', color: 'var(--primary)' }}>
-                          {site.office_id}
-                        </span>
-                      </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <Building2 size={16} color="var(--primary)" />
@@ -451,11 +443,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                             Deactivated
                           </span>
                         )}
-                      </td>
-                      <td>
-                        <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                          {site.timezone || 'Asia/Kolkata'}
-                        </span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -806,43 +793,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                       onChange={(e) => setEditRequiredManpower(e.target.value)}
                       min={0}
                     />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="filter-group">
-                    <label className="filter-label">Supervisor 1 (Optional)</label>
-                    <select
-                      className="input"
-                      value={editSupervisor1}
-                      onChange={(e) => setEditSupervisor1(e.target.value)}
-                    >
-                      <option value="">— None —</option>
-                      {supervisorCandidates
-                        .filter((u) => u.user_id !== editSupervisor2)
-                        .map((u) => (
-                          <option key={u.user_id} value={u.user_id}>
-                            {u.name} ({u.user_id}) · {u.role}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <div className="filter-group">
-                    <label className="filter-label">Supervisor 2 (Optional)</label>
-                    <select
-                      className="input"
-                      value={editSupervisor2}
-                      onChange={(e) => setEditSupervisor2(e.target.value)}
-                    >
-                      <option value="">— None —</option>
-                      {supervisorCandidates
-                        .filter((u) => u.user_id !== editSupervisor1)
-                        .map((u) => (
-                          <option key={u.user_id} value={u.user_id}>
-                            {u.name} ({u.user_id}) · {u.role}
-                          </option>
-                        ))}
-                    </select>
                   </div>
                 </div>
               </div>
