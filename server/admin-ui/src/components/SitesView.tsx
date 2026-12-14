@@ -41,6 +41,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
   const [newLatitude, setNewLatitude] = useState('');
   const [newLongitude, setNewLongitude] = useState('');
   const [newRadiusM, setNewRadiusM] = useState('100');
+  const [newMatchThreshold, setNewMatchThreshold] = useState('0.38');
   const [newRequiredManpower, setNewRequiredManpower] = useState('');
   const [newSupervisor1, setNewSupervisor1] = useState('');
   const [newSupervisor2, setNewSupervisor2] = useState('');
@@ -72,6 +73,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
   const [editLatitude, setEditLatitude] = useState('');
   const [editLongitude, setEditLongitude] = useState('');
   const [editRadiusM, setEditRadiusM] = useState('100');
+  const [editMatchThreshold, setEditMatchThreshold] = useState('0.38');
   const [editRequiredManpower, setEditRequiredManpower] = useState('');
   const [editSupervisor1, setEditSupervisor1] = useState('');
   const [editSupervisor2, setEditSupervisor2] = useState('');
@@ -151,9 +153,14 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
     const lat = parseFloat(newLatitude);
     const lng = parseFloat(newLongitude);
     const rad = parseInt(newRadiusM, 10) || 100;
+    const thresholdVal = parseFloat(newMatchThreshold);
 
     if (isNaN(lat) || isNaN(lng)) {
       alert('Please enter valid numeric latitude and longitude coordinates.');
+      return;
+    }
+    if (isNaN(thresholdVal) || thresholdVal < 0.1 || thresholdVal > 0.99) {
+      alert('Please enter a valid face match threshold between 0.10 and 0.99.');
       return;
     }
 
@@ -166,6 +173,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         longitude: lng,
         radius_m: rad,
         timezone: 'Asia/Kolkata',
+        match_threshold: Number(thresholdVal.toFixed(4)),
         required_manpower: newRequiredManpower.trim() ? parseInt(newRequiredManpower, 10) : undefined,
         supervisor_ids: [newSupervisor1, newSupervisor2].filter(Boolean),
       });
@@ -174,6 +182,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
       setNewLatitude('');
       setNewLongitude('');
       setNewRadiusM('100');
+      setNewMatchThreshold('0.38');
       setNewRequiredManpower('');
       setNewSupervisor1('');
       setNewSupervisor2('');
@@ -194,6 +203,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
     setEditLatitude(site.latitude.toString());
     setEditLongitude(site.longitude.toString());
     setEditRadiusM(site.radius_m.toString());
+    setEditMatchThreshold((site.match_threshold ?? 0.38).toString());
     setEditRequiredManpower(site.required_manpower != null ? site.required_manpower.toString() : '');
     setEditSupervisor1(site.supervisors?.[0]?.user_id || '');
     setEditSupervisor2(site.supervisors?.[1]?.user_id || '');
@@ -206,9 +216,14 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
     const lat = parseFloat(editLatitude);
     const lng = parseFloat(editLongitude);
     const rad = parseInt(editRadiusM, 10) || 100;
+    const thresholdVal = parseFloat(editMatchThreshold);
 
     if (isNaN(lat) || isNaN(lng)) {
       alert('Please enter valid numeric latitude and longitude coordinates.');
+      return;
+    }
+    if (isNaN(thresholdVal) || thresholdVal < 0.1 || thresholdVal > 0.99) {
+      alert('Please enter a valid face match threshold between 0.10 and 0.99.');
       return;
     }
 
@@ -224,6 +239,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         latitude: lat,
         longitude: lng,
         radius_m: rad,
+        match_threshold: Number(thresholdVal.toFixed(4)),
         required_manpower: editRequiredManpower.trim() ? parseInt(editRequiredManpower, 10) : null,
         supervisor_ids: Array.from(new Set([editSupervisor1, editSupervisor2].filter(Boolean))),
       });
@@ -366,6 +382,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                 <th>Site Name</th>
                 <th>GPS Coordinates</th>
                 <th>Geofence Radius</th>
+                <th>Face Threshold</th>
                 <th>Manpower (Working / Req)</th>
                 <th>Status</th>
                 <th>Timezone</th>
@@ -375,7 +392,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             <tbody>
               {filteredSites.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
                     No office sites match the current filters.
                   </td>
                 </tr>
@@ -413,6 +430,11 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                       </td>
                       <td>
                         <span className="badge badge-office">{site.radius_m}m</span>
+                      </td>
+                      <td>
+                        <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace', fontWeight: 600, fontSize: '0.88rem' }}>
+                          {(site.match_threshold ?? 0.38).toFixed(2)}
+                        </span>
                       </td>
                       <td>
                         <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>
@@ -556,17 +578,32 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                   </div>
                 </div>
 
-                <div className="filter-group">
-                  <label className="filter-label">Geofence Radius (meters)</label>
-                  <input
-                    type="number"
-                    className="input"
-                    value={newRadiusM}
-                    onChange={(e) => setNewRadiusM(e.target.value)}
-                    required
-                    min={10}
-                    max={10000}
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="filter-group">
+                    <label className="filter-label">Geofence Radius (meters)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={newRadiusM}
+                      onChange={(e) => setNewRadiusM(e.target.value)}
+                      required
+                      min={10}
+                      max={10000}
+                    />
+                  </div>
+                  <div className="filter-group">
+                    <label className="filter-label">Face Match Threshold (0.10 – 0.99)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="input"
+                      value={newMatchThreshold}
+                      onChange={(e) => setNewMatchThreshold(e.target.value)}
+                      required
+                      min={0.1}
+                      max={0.99}
+                    />
+                  </div>
                 </div>
 
                 <div className="filter-group">
@@ -720,17 +757,32 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                   </div>
                 </div>
 
-                <div className="filter-group">
-                  <label className="filter-label">Geofence Radius (meters)</label>
-                  <input
-                    type="number"
-                    className="input"
-                    value={editRadiusM}
-                    onChange={(e) => setEditRadiusM(e.target.value)}
-                    required
-                    min={10}
-                    max={10000}
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="filter-group">
+                    <label className="filter-label">Geofence Radius (meters)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={editRadiusM}
+                      onChange={(e) => setEditRadiusM(e.target.value)}
+                      required
+                      min={10}
+                      max={10000}
+                    />
+                  </div>
+                  <div className="filter-group">
+                    <label className="filter-label">Face Match Threshold (0.10 – 0.99)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="input"
+                      value={editMatchThreshold}
+                      onChange={(e) => setEditMatchThreshold(e.target.value)}
+                      required
+                      min={0.1}
+                      max={0.99}
+                    />
+                  </div>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

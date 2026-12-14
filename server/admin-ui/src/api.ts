@@ -470,6 +470,7 @@ export const api = {
     longitude: number;
     radius_m?: number;
     timezone?: string;
+    match_threshold?: number;
     required_manpower?: number;
     supervisor_ids?: string[];
   }): Promise<AdminSite> {
