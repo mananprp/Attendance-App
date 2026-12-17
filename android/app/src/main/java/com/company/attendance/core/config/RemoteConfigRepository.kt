@@ -131,7 +131,7 @@ class RemoteConfigRepositoryImpl @Inject constructor(
             timezone = "Asia/Kolkata",
             syncWindows = listOf("16:00", "00:00"),
             syncJitterMinutes = 30,
-            matchThreshold = 0.46f,
+            matchThreshold = 0.38f,
             lastFetchedAt = 0L,
             minFramesPassing = 2,
             maxFailedAttempts = 3,

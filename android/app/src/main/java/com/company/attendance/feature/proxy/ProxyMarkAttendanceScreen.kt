@@ -60,6 +60,8 @@ import com.company.attendance.design.components.AppModalDialog
 import com.company.attendance.design.components.AppScreenShell
 import com.company.attendance.design.components.AppSegmentedTabs
 import com.company.attendance.design.components.AttendanceTextField
+import com.company.attendance.design.components.SearchableSitePicker
+import com.company.attendance.design.components.SitePickerItem
 import com.company.attendance.design.components.SyncStatusBar
 import com.company.attendance.design.theme.AppAccent
 import com.company.attendance.design.theme.AppAccentTint
@@ -163,19 +165,13 @@ fun ProxyMarkAttendanceScreen(
 
                 // Site Picker
                 if (uiState.sites.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(uiState.sites, key = { it.officeId }) { site ->
-                            val selected = site.officeId == uiState.selectedSiteCode
-                            AppFilterChip(
-                                label = site.name.ifBlank { site.officeId },
-                                selected = selected,
-                                onClick = { viewModel.onSiteSelected(site.officeId) }
-                            )
-                        }
-                    }
+                    SearchableSitePicker(
+                        sites = uiState.sites.map { SitePickerItem(it.officeId, it.name.ifBlank { "Unnamed Site" }) },
+                        selectedOfficeId = uiState.selectedSiteCode,
+                        onSiteSelected = viewModel::onSiteSelected,
+                        placeholder = "Select site",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
                 }
 
                 // Search bar
@@ -321,8 +317,9 @@ fun ProxyMarkAttendanceScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
-                        Text(
-                            text = "Offline mode: showing cached roster for ${uiState.selectedSiteCode}.",
+                    val selectedSiteName = uiState.sites.firstOrNull { it.officeId == uiState.selectedSiteCode }?.name ?: "this site"
+                    Text(
+                        text = "Offline mode: showing cached roster for $selectedSiteName.",
                             style = AppTypographyTokens.Caption,
                             color = AppWarning,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -604,9 +601,10 @@ fun ProxyMarkAttendanceScreen(
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val selectedSiteName = uiState.sites.firstOrNull { it.officeId == uiState.selectedSiteCode }?.name ?: "this site"
                         Text(
                             text = if (uiState.roster.isEmpty()) {
-                                "No employees found for ${uiState.selectedSiteCode}."
+                                "No employees found for $selectedSiteName."
                             } else {
                                 "No employees match \"${uiState.searchQuery}\"."
                             },

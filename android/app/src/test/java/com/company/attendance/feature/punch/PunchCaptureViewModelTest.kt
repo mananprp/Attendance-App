@@ -69,7 +69,7 @@ class PunchCaptureViewModelTest {
         matchThreshold = 0.55f
     )
 
-    private val sampleEmbeddingFloats = FloatArray(512) { 0.1f }
+    private val sampleEmbeddingFloats = FloatArray(128) { 0.1f }
     private val sampleEmbeddingBytes = CameraCaptureUtils.floatArrayToByteArray(sampleEmbeddingFloats)
 
     private val testUser = UserLocalEntity(
@@ -81,6 +81,7 @@ class PunchCaptureViewModelTest {
         ownerUserId = "EMP1001",
         photoVersion = 1,
         photoHash = "hash123",
+        embeddingModelVersion = FaceVerifier.MODEL_VERSION,
         updatedAt = System.currentTimeMillis()
     )
 
@@ -111,17 +112,7 @@ class PunchCaptureViewModelTest {
         every { remoteConfigRepository.getMinFrameFloorRatio() } returns 0.75f
         every { tokenStorage.isEvidenceCaptureEnabled() } returns false
         coEvery { faceVerifier.areModelsReady() } returns true
-        val mockSession = mockk<com.company.attendance.face.verifier.StreamingPunchSession>(relaxed = true)
-        every { faceVerifier.startStreamingSession(any(), any(), any()) } returns mockSession
-        coEvery { mockSession.finish(any(), any(), any(), any(), any(), any()) } coAnswers {
-            faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg(), thirdArg())
-        }
-        coEvery { mockSession.finish(any(), any(), any()) } coAnswers {
-            faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg(), thirdArg())
-        }
-        coEvery { mockSession.finish(any(), any()) } coAnswers {
-            faceVerifier.verifyPunchFrames(emptyList(), firstArg(), secondArg())
-        }
+        every { faceVerifier.modelVersion } returns FaceVerifier.MODEL_VERSION
         coEvery { trustedTimeProvider.getTrustedTime() } returns testTrustedTime
     }
 
@@ -187,12 +178,14 @@ class PunchCaptureViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("Account Mismatch", state.failureTitle)
-        assertTrue(state.failureReason?.contains("Employee ID mismatch") == true)
+        assertEquals("Profile Refresh Required", state.failureTitle)
+        assertTrue(state.failureReason?.contains("Binding mismatch") == true)
         coVerify(exactly = 0) {
             punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
+
+
 
     @Test
     fun `successful face match records punch and transitions to success step`() = runTest {
@@ -213,7 +206,7 @@ class PunchCaptureViewModelTest {
         )
 
         coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
         } returns FaceVerificationResult.Match(
             score = 0.88f,
             threshold = 0.55f,
@@ -287,7 +280,7 @@ class PunchCaptureViewModelTest {
     @Test
     fun `face mismatch transitions to failure and does not record punch`() = runTest {
         coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
         } returns FaceVerificationResult.Mismatch(
             score = 0.41f,
             threshold = 0.55f,
@@ -306,7 +299,9 @@ class PunchCaptureViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("Face Mismatch", state.failureTitle)
+        assertEquals("Retake photo", state.failureTitle)
+        assertEquals(1, state.failedMatchAttempts)
+        assertFalse(state.isMaxFailuresReached)
         assertEquals(0.41f, state.matchScore ?: 0f, 0.01f)
 
         coVerify(exactly = 0) {
@@ -314,10 +309,12 @@ class PunchCaptureViewModelTest {
         }
     }
 
+
+
     @Test
     fun `no face detected transitions to failure and does not record punch`() = runTest {
         coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
         } returns FaceVerificationResult.NoFaceDetected
 
         val viewModel = createViewModel()
@@ -332,17 +329,20 @@ class PunchCaptureViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("No Face Detected", state.failureTitle)
+        assertEquals("Retake photo", state.failureTitle)
+        assertEquals(0, state.failedMatchAttempts)
 
         coVerify(exactly = 0) {
             punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
+
+
     @Test
     fun `multiple faces detected transitions to failure with face count`() = runTest {
         coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
         } returns FaceVerificationResult.MultipleFacesDetected(faceCount = 2)
 
         val viewModel = createViewModel()
@@ -357,44 +357,21 @@ class PunchCaptureViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("Multiple Faces Detected", state.failureTitle)
-        assertTrue(state.failureMessage?.contains("2 faces") == true)
+        assertEquals("Retake photo", state.failureTitle)
+        assertEquals(0, state.failedMatchAttempts)
+        assertTrue(state.failureMessage?.contains("Multiple faces") == true)
 
         coVerify(exactly = 0) {
             punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
-    @Test
-    fun `liveness failure transitions to failure with reason`() = runTest {
-        coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
-        } returns FaceVerificationResult.LivenessFailed("No natural eye blinks detected")
 
-        val viewModel = createViewModel()
-
-        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 10f)
-        advanceUntilIdle()
-
-        viewModel.startCapture()
-        viewModel.onFrameSampled(dummyBitmap)
-        viewModel.processCapturedFrames()
-        advanceUntilIdle()
-
-        val state = viewModel.uiState.value
-        assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("Check Failed", state.failureTitle)
-        assertTrue(state.failureReason?.contains("No natural eye blinks") == true)
-
-        coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
-        }
-    }
 
     @Test
     fun `try again restarts capture without consuming punch`() = runTest {
         coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
         } returns FaceVerificationResult.NoFaceDetected
 
         val viewModel = createViewModel()
@@ -453,37 +430,6 @@ class PunchCaptureViewModelTest {
     }
 
     @Test
-    fun `insufficient frames transitions to Hold Still failure and does not record failure in guard`() = runTest {
-        coEvery {
-            faceVerifier.verifyPunchFrames(any(), any(), any())
-        } returns FaceVerificationResult.InsufficientFrames(
-            score = 0.65f,
-            threshold = 0.55f,
-            frameScores = listOf(0.65f)
-        )
-
-        val viewModel = createViewModel()
-        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 10f)
-        advanceUntilIdle()
-
-        viewModel.startCapture()
-        viewModel.onFrameSampled(dummyBitmap)
-        viewModel.processCapturedFrames()
-        advanceUntilIdle()
-
-        val state = viewModel.uiState.value
-        assertEquals(CaptureStep.FAILURE, state.step)
-        assertEquals("Hold Still", state.failureTitle)
-        assertTrue(state.failureMessage?.contains("Hold still and try again") == true)
-
-        // Guard must NOT record failure for insufficient frames
-        io.mockk.verify(exactly = 0) { punchAttemptGuard.recordFailure(any(), any(), any()) }
-        coVerify(exactly = 0) {
-            punchRepository.recordPunch(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
-        }
-    }
-
-    @Test
     fun `prepareCaptureSession allows capture on Unverifiable embedding result`() = runTest {
         coEvery {
             faceReferenceManager.verifyEmbeddingMatchesPhoto("EMP1001")
@@ -510,5 +456,57 @@ class PunchCaptureViewModelTest {
         // Mismatch blocks capture
         assertEquals(CaptureStep.FAILURE, viewModel.uiState.value.step)
         assertEquals("Face Profile Required", viewModel.uiState.value.failureTitle)
+    }
+
+    @Test
+    fun `three match failures show ask supervisor message`() = runTest {
+        coEvery {
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
+        } returns FaceVerificationResult.Mismatch(
+            score = 0.25f,
+            threshold = 0.38f,
+            bestFrameBitmap = dummyBitmap
+        )
+
+        val viewModel = createViewModel()
+        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 15f)
+        advanceUntilIdle()
+
+        repeat(3) {
+            viewModel.startCapture()
+            viewModel.onFrameSampled(dummyBitmap)
+            advanceUntilIdle()
+            if (it < 2) {
+                assertEquals("Retake photo", viewModel.uiState.value.failureTitle)
+                assertFalse(viewModel.uiState.value.isMaxFailuresReached)
+                viewModel.onTryAgain()
+                advanceUntilIdle()
+            }
+        }
+
+        val state = viewModel.uiState.value
+        assertEquals(CaptureStep.FAILURE, state.step)
+        assertEquals("Ask your supervisor to mark you", state.failureTitle)
+        assertTrue(state.isMaxFailuresReached)
+        assertEquals(3, state.failedMatchAttempts)
+    }
+
+    @Test
+    fun `auto capture triggers verification when single clear face detected`() = runTest {
+        coEvery {
+            faceVerifier.detectSingleClearFace(dummyBitmap)
+        } returns com.company.attendance.core.interfaces.FaceDetectionCheck.ClearSingleFace(0.95f)
+        coEvery {
+            faceVerifier.verifySinglePhoto(any(), any(), any(), any())
+        } returns FaceVerificationResult.NoFaceDetected
+
+        val viewModel = createViewModel()
+        viewModel.initSession(PunchType.IN, 12.9716, 77.5946, 15f)
+        advanceUntilIdle()
+
+        viewModel.onPreviewFrameForAutoCapture(dummyBitmap)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { faceVerifier.verifySinglePhoto(dummyBitmap, any(), any(), any()) }
     }
 }

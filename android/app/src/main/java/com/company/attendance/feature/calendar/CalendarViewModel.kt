@@ -94,7 +94,18 @@ class CalendarViewModel @Inject constructor(
         val detail = values[2] as DayDetailUiState?
         val isSheetVisible = values[3] as Boolean
         @Suppress("UNCHECKED_CAST")
-        val summaries = values[4] as List<DaySummary>
+        val rawSummaries = values[4] as List<DaySummary>
+        val summaries = rawSummaries.map { s ->
+            if (s.status == DayStatus.COMPLETE &&
+                s.inTimeUtcEpochMs != null &&
+                s.outTimeUtcEpochMs != null &&
+                s.outTimeUtcEpochMs == s.inTimeUtcEpochMs
+            ) {
+                s.copy(status = DayStatus.MISSED_PUNCH)
+            } else {
+                s
+            }
+        }
         val config = values[5] as com.company.attendance.core.model.AppConfig
         val trustedTime = values[6] as com.company.attendance.core.model.TrustedTime
         val loading = values[7] as Boolean

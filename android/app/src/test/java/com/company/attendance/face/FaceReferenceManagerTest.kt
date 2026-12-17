@@ -50,7 +50,7 @@ class FaceReferenceManagerTest {
     private lateinit var tempDir: File
     private lateinit var manager: FaceReferenceManager
 
-    private val sampleEmbeddingFloats = FloatArray(512) { 0.1f }
+    private val sampleEmbeddingFloats = FloatArray(128) { 0.1f }
     private val sampleEmbeddingBytes = CameraCaptureUtils.floatArrayToByteArray(sampleEmbeddingFloats)
 
     private fun sha256Hex(bytes: ByteArray): String {
@@ -66,6 +66,7 @@ class FaceReferenceManagerTest {
         every { tokenStorage.getToken() } returns "mock-token-xyz"
         every { tokenStorage.getSessionId() } returns "session-123"
         every { tokenStorage.getUserId() } returns "EMP1001"
+        every { faceVerifier.modelVersion } returns FaceVerifier.MODEL_VERSION
 
         manager = FaceReferenceManager(
             context = context,
@@ -132,6 +133,7 @@ class FaceReferenceManagerTest {
             ownerUserId = "EMP1001",
             photoVersion = 1,
             photoHash = testHash,
+            embeddingModelVersion = FaceVerifier.MODEL_VERSION,
             updatedAt = System.currentTimeMillis()
         )
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns userEntity
@@ -225,6 +227,7 @@ class FaceReferenceManagerTest {
             ownerUserId = "EMP1001",
             photoVersion = 1,
             photoHash = "oldhash",
+            embeddingModelVersion = FaceVerifier.MODEL_VERSION,
             updatedAt = System.currentTimeMillis()
         )
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns userEntity
@@ -249,7 +252,7 @@ class FaceReferenceManagerTest {
         val photoFile = File(tempDir, "profile_EMP1001.jpg")
         photoFile.writeBytes(testBytes)
 
-        val storedFloats = FloatArray(512) { 1.0f }
+        val storedFloats = FloatArray(128) { 1.0f }
         val storedBytes = CameraCaptureUtils.floatArrayToByteArray(storedFloats)
 
         val userEntity = UserLocalEntity(
@@ -261,6 +264,7 @@ class FaceReferenceManagerTest {
             ownerUserId = "EMP1001",
             photoVersion = 1,
             photoHash = testHash,
+            embeddingModelVersion = FaceVerifier.MODEL_VERSION,
             updatedAt = System.currentTimeMillis()
         )
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns userEntity
@@ -271,7 +275,7 @@ class FaceReferenceManagerTest {
         every { android.graphics.BitmapFactory.decodeFile(photoFile.absolutePath) } returns dummyBitmap
 
         // Extracted embedding has orthogonal vector (similarity = 0.0 < 0.99)
-        val extractedFloats = FloatArray(512) { if (it % 2 == 0) -1.0f else 1.0f }
+        val extractedFloats = FloatArray(128) { if (it % 2 == 0) -1.0f else 1.0f }
         coEvery { faceVerifier.extractReferenceEmbedding(dummyBitmap) } returns Result.success(extractedFloats)
 
         val result = manager.verifyEmbeddingMatchesPhoto("EMP1001")
@@ -293,7 +297,7 @@ class FaceReferenceManagerTest {
         val photoFile = File(tempDir, "profile_EMP1001.jpg")
         photoFile.writeBytes(testBytes)
 
-        val storedFloats = FloatArray(512) { 1.0f }
+        val storedFloats = FloatArray(128) { 1.0f }
         val storedBytes = CameraCaptureUtils.floatArrayToByteArray(storedFloats)
 
         val userEntity = UserLocalEntity(
@@ -305,6 +309,7 @@ class FaceReferenceManagerTest {
             ownerUserId = "EMP1001",
             photoVersion = 1,
             photoHash = testHash,
+            embeddingModelVersion = FaceVerifier.MODEL_VERSION,
             updatedAt = System.currentTimeMillis()
         )
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns userEntity
@@ -336,7 +341,7 @@ class FaceReferenceManagerTest {
         val photoFile = File(tempDir, "profile_EMP1001.jpg")
         photoFile.writeBytes(testBytes)
 
-        val storedFloats = FloatArray(512) { 1.0f }
+        val storedFloats = FloatArray(128) { 1.0f }
         val storedBytes = CameraCaptureUtils.floatArrayToByteArray(storedFloats)
 
         val userEntity = UserLocalEntity(
@@ -348,6 +353,7 @@ class FaceReferenceManagerTest {
             ownerUserId = "EMP1001",
             photoVersion = 1,
             photoHash = testHash,
+            embeddingModelVersion = FaceVerifier.MODEL_VERSION,
             updatedAt = System.currentTimeMillis()
         )
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns userEntity
@@ -389,6 +395,7 @@ class FaceReferenceManagerTest {
             ownerUserId = "EMP1001",
             photoVersion = 1,
             photoHash = testHash,
+            embeddingModelVersion = FaceVerifier.MODEL_VERSION,
             updatedAt = System.currentTimeMillis()
         )
         coEvery { userLocalDao.getUserDirect("EMP1001") } returns userEntity

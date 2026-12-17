@@ -2,7 +2,6 @@ package com.company.attendance.face.di
 
 import android.content.Context
 import com.company.attendance.core.interfaces.FaceVerifier
-import com.company.attendance.face.download.ModelDownloader
 import com.company.attendance.face.verifier.FaceVerifierImpl
 import dagger.Module
 import dagger.Provides
@@ -17,23 +16,9 @@ object FaceModule {
 
     @Provides
     @Singleton
-    fun provideModelDownloader(
-        @ApplicationContext context: Context
-    ): ModelDownloader {
-        return ModelDownloader(
-            context = context
-        )
-    }
-
-    @Provides
-    @Singleton
     fun provideFaceVerifier(
-        @ApplicationContext context: Context,
-        modelDownloader: ModelDownloader
+        @ApplicationContext context: Context
     ): FaceVerifier {
-        return FaceVerifierImpl(
-            context = context,
-            modelDownloader = modelDownloader
-        )
+        return FaceVerifierImpl(context = context)
     }
 }

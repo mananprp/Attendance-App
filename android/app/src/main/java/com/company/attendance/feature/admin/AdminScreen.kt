@@ -873,7 +873,7 @@ private fun SiteCardItem(
                     "Manpower: ${site.currentManpower} working"
                 }
                 Text(
-                    text = "${site.officeId} • $manpowerSummary • ${site.radiusM}m geofence",
+                    text = "$manpowerSummary • ${site.radiusM}m geofence",
                     style = AppTypographyTokens.Caption,
                     color = AppSecondaryText
                 )
@@ -1237,8 +1237,8 @@ private fun CreateUserDialog(
 
     var selectedRole by remember { mutableStateOf("EMPLOYEE") }
     var roleDropdownExpanded by remember { mutableStateOf(false) }
-    val availableRoles = remember(isAdmin) {
-        if (isAdmin) listOf("EMPLOYEE", "SUPERVISOR", "ADMIN", "SUPER_ADMIN") else listOf("EMPLOYEE", "SUPERVISOR")
+    val availableRoles = remember {
+        listOf("EMPLOYEE", "SUPERVISOR")
     }
 
     var selectedSiteCode by remember {
@@ -1559,7 +1559,7 @@ private fun ManageSitesDialog(
                                         color = if (isChecked) AppAccent else AppPrimaryText
                                     )
                                     Text(
-                                        text = "${site.officeId} • ${site.radiusM}m geofence",
+                                        text = "${site.radiusM}m geofence",
                                         style = AppTypographyTokens.Caption,
                                         color = AppSecondaryText
                                     )
@@ -2147,7 +2147,7 @@ private fun DeactivateSiteDialog(
                 Spacer(modifier = Modifier.height(AppDimensions.Spacing12))
 
                 Text(
-                    text = "Are you sure you want to deactivate \"${site.name}\" (${site.officeId})?",
+                    text = "Are you sure you want to deactivate \"${site.name}\"?",
                     style = AppTypographyTokens.BodyMedium,
                     color = AppPrimaryText
                 )
@@ -2384,7 +2384,7 @@ private fun EditUserDialog(
                                         color = if (isChecked) AppAccent else AppPrimaryText
                                     )
                                     Text(
-                                        text = "${site.officeId} • ${site.radiusM}m geofence",
+                                        text = "${site.radiusM}m geofence",
                                         style = AppTypographyTokens.Caption,
                                         color = AppSecondaryText
                                     )

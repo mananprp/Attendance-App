@@ -1,5 +1,5 @@
 [versions]
-agp = "8.3.2"
+agp = "8.5.2"
 kotlin = "1.9.23"
 ksp = "1.9.23-1.0.20"
 coreKtx = "1.12.0"
@@ -18,7 +18,7 @@ workManager = "2.9.0"
 cameraX = "1.4.1"
 playServicesLocation = "21.2.0"
 osmdroid = "6.1.18"
-onnxruntime = "1.22.0"
+opencv = "4.14.0"
 securityCrypto = "1.1.0-alpha06"
 datastore = "1.0.0"
 junit = "4.13.2"
@@ -79,8 +79,8 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 # OpenStreetMap (osmdroid)
 osmdroid-android = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
 
-# ONNX Runtime (arm64-v8a)
-onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+# OpenCV (YuNet + SFace)
+opencv = { group = "org.opencv", name = "opencv", version.ref = "opencv" }
 
 # Security & DataStore
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }

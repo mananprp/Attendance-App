@@ -43,6 +43,8 @@ import com.company.attendance.core.network.model.AdminSiteShiftDto
 import com.company.attendance.design.components.AppCard
 import com.company.attendance.design.components.AppCompactButton
 import com.company.attendance.design.components.AppFilterChip
+import com.company.attendance.design.components.SearchableSitePicker
+import com.company.attendance.design.components.SitePickerItem
 import com.company.attendance.design.components.AppModalDialog
 import com.company.attendance.design.components.AppScreenShell
 import com.company.attendance.design.components.AppSegmentedTabs
@@ -119,18 +121,13 @@ fun ShiftsManpowerScreen(
             }
 
             if (uiState.activeTab == 0 && uiState.sites.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = AppDimensions.ScreenPadding, vertical = AppDimensions.Spacing4),
-                    horizontalArrangement = Arrangement.spacedBy(AppDimensions.Spacing8)
-                ) {
-                    items(uiState.sites, key = { it.officeId }) { site ->
-                        AppFilterChip(
-                            label = site.name,
-                            selected = site.officeId == uiState.selectedSiteCode,
-                            onClick = { viewModel.selectSite(site.officeId) }
-                        )
-                    }
-                }
+                SearchableSitePicker(
+                    sites = uiState.sites.map { SitePickerItem(it.officeId, it.name.ifBlank { "Unnamed Site" }) },
+                    selectedOfficeId = uiState.selectedSiteCode,
+                    onSiteSelected = viewModel::selectSite,
+                    placeholder = "Select site",
+                    modifier = Modifier.padding(horizontal = AppDimensions.ScreenPadding, vertical = AppDimensions.Spacing4)
+                )
             }
 
             uiState.error?.let { err ->

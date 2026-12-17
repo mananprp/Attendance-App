@@ -34,6 +34,9 @@ data class ProxyRosterEmployeeEntity(
     @ColumnInfo(name = "embedding", typeAffinity = ColumnInfo.BLOB)
     val embedding: ByteArray? = null,
 
+    @ColumnInfo(name = "embedding_model_version")
+    val embeddingModelVersion: String? = null,
+
     @ColumnInfo(name = "photo_path")
     val photoPath: String? = null,
 

@@ -31,6 +31,9 @@ data class UserLocalEntity(
     @ColumnInfo(name = "photo_hash")
     val photoHash: String? = null,
 
+    @ColumnInfo(name = "embedding_model_version")
+    val embeddingModelVersion: String? = null,
+
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long
 ) {

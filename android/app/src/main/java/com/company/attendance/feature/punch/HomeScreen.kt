@@ -418,7 +418,7 @@ fun HomeScreen(
                             }
                         )
 
-                        if (uiState.isPunchInEnabled && !uiState.isPunchInBlocked) {
+                        if (uiState.isPunchInEnabled && !uiState.isPunchInBlocked && !uiState.isRoamingPunchUser) {
                             SecondaryButton(
                                 text = "Punch In at New Location",
                                 onClick = { viewModel.onPunchInNewLocationClicked() },

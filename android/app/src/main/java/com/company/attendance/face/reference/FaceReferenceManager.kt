@@ -104,7 +104,7 @@ class FaceReferenceManager @Inject constructor(
             ?: return@withContext EmbeddingVerificationResult.Unverifiable("User not found in local db")
         val photoHash = userEntity.photoHash
             ?: return@withContext EmbeddingVerificationResult.Unverifiable("No photo hash in local db")
-        val cacheKey = Triple(sessionId, userId, photoHash)
+        val cacheKey = Triple(sessionId, userId, "$photoHash:${faceVerifier.modelVersion}")
 
         if (verifiedEmbeddingCache.contains(cacheKey)) {
             return@withContext EmbeddingVerificationResult.Verified
@@ -164,6 +164,7 @@ class FaceReferenceManager @Inject constructor(
                 val needsRefresh = !photoFile.exists() ||
                     userEntity?.photoHash != serverPhoto.hash ||
                     userEntity?.photoVersion != serverPhoto.version ||
+                    userEntity?.embeddingModelVersion != faceVerifier.modelVersion ||
                     localHash != serverPhoto.hash
 
                 if (needsRefresh) {
@@ -194,10 +195,12 @@ class FaceReferenceManager @Inject constructor(
         val ownerId = userEntity.ownerUserId
         val storedHash = userEntity.photoHash
         val storedVersion = userEntity.photoVersion
+        val storedModelVersion = userEntity.embeddingModelVersion
 
-        if (embedding == null || embedding.isEmpty()) return@withContext false
+        if (embedding == null || embedding.size != FaceVerifier.EMBEDDING_DIM * 4) return@withContext false
         if (ownerId.isNullOrBlank() || !ownerId.equals(expectedUserId, ignoreCase = true)) return@withContext false
         if (storedHash.isNullOrBlank()) return@withContext false
+        if (storedModelVersion != faceVerifier.modelVersion) return@withContext false
 
         // Version check against active session version when available
         val sessionVersion = tokenStorage.getActivePhotoVersion()
@@ -338,7 +341,8 @@ class FaceReferenceManager @Inject constructor(
                 embedding = embeddingBytes,
                 ownerUserId = expectedUserId,
                 photoVersion = photoDto.version,
-                photoHash = expectedHash
+                photoHash = expectedHash,
+                modelVersion = faceVerifier.modelVersion
             )
             tokenStorage.updateHasPhoto(hasPhoto = true, version = photoDto.version, hash = expectedHash)
 

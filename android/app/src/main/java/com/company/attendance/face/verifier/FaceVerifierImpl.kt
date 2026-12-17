@@ -2,322 +2,412 @@ package com.company.attendance.face.verifier
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.util.Log
 import com.company.attendance.core.interfaces.EvidenceFrameBytes
+import com.company.attendance.core.interfaces.FaceDetectionCheck
 import com.company.attendance.core.interfaces.FaceVerificationResult
 import com.company.attendance.core.interfaces.FaceVerifier
-import com.company.attendance.face.download.ModelDownloader
-import com.company.attendance.face.model.FaceDetection
-import com.company.attendance.face.model.FrameRecord
-import com.company.attendance.face.model.ModelType
-import com.company.attendance.face.onnx.ArcFaceEmbedder
-import com.company.attendance.face.onnx.Landmark3DRunner
-import com.company.attendance.face.onnx.LivenessEngine
-import com.company.attendance.face.onnx.OnnxSessionManager
-import com.company.attendance.face.onnx.ScrfdDetector
-import com.company.attendance.face.util.ImageProcessor
-import com.company.attendance.face.util.MathUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.opencv.android.OpenCVLoader
+import org.opencv.android.Utils
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+import org.opencv.objdetect.FaceDetectorYN
+import org.opencv.objdetect.FaceRecognizerSF
 import java.io.File
-import kotlin.math.abs
+import java.io.FileOutputStream
 import kotlin.math.max
+import kotlin.math.min
 
 class FaceVerifierImpl(
-    private val context: Context,
-    private val sessionManager: OnnxSessionManager = OnnxSessionManager(context),
-    private val modelDownloader: ModelDownloader,
-    private val scrfdDetector: ScrfdDetector = ScrfdDetector(),
-    private val landmarkRunner: Landmark3DRunner = Landmark3DRunner(),
-    private val arcFaceEmbedder: ArcFaceEmbedder = ArcFaceEmbedder(),
-    private val livenessEngine: LivenessEngine = LivenessEngine()
+    private val context: Context
 ) : FaceVerifier {
 
+    private val engineMutex = Mutex()
+
+    @Volatile
+    private var openCvLoaded = false
+
+    @Volatile
+    private var faceDetector: FaceDetectorYN? = null
+
+    @Volatile
+    private var faceRecognizer: FaceRecognizerSF? = null
+
     override suspend fun areModelsReady(): Boolean = withContext(Dispatchers.IO) {
-        sessionManager.areModelsPresent()
-    }
-
-    override suspend fun prepare(): Boolean = withContext(Dispatchers.Default) {
-        if (!areModelsReady()) return@withContext false
-        sessionManager.warmUp(
-            ModelType.DETECTION,
-            ModelType.LANDMARK_3D_68,
-            ModelType.RECOGNITION
-        )
-        true
-    }
-
-    override fun startStreamingSession(
-        scope: kotlinx.coroutines.CoroutineScope,
-        isProxyMode: Boolean,
-        minDominantFaceRatio: Float
-    ): StreamingPunchSession {
-        return StreamingPunchSession(
-            sessionManager = sessionManager,
-            scrfdDetector = scrfdDetector,
-            landmarkRunner = landmarkRunner,
-            arcFaceEmbedder = arcFaceEmbedder,
-            livenessEngine = livenessEngine,
-            scope = scope,
-            isProxyMode = isProxyMode,
-            minDominantFaceRatio = minDominantFaceRatio
-        )
-    }
-
-    override suspend fun extractReferenceEmbedding(image: Bitmap): Result<FloatArray> = withContext(Dispatchers.Default) {
         try {
-            if (!areModelsReady()) {
-                val missing = ModelType.entries.filter {
-                    val file = File(modelDownloader.modelsDir, it.fileName)
-                    !file.exists() || file.length() == 0L
-                }.map { it.modelName }
-                return@withContext Result.failure(
-                    IllegalStateException("Required models are missing or corrupt: $missing")
-                )
-            }
-
-            // Step 1: Detect face using det_10g session
-            val detections: List<FaceDetection> = sessionManager.withSession(ModelType.DETECTION) { env, session ->
-                scrfdDetector.detect(env, session, image)
-            }
-
-            if (detections.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("No face found in profile photo"))
-            }
-
-            val sorted = detections.sortedByDescending { it.area }
-            val mainFace = sorted[0]
-
-            if (sorted.size > 1 && sorted[1].area > 0.3f * mainFace.area) {
-                return@withContext Result.failure(IllegalArgumentException("More than one face in profile photo"))
-            }
-
-            if (mainFace.score < 0.50f) {
-                return@withContext Result.failure(IllegalArgumentException("Face in profile photo is unclear"))
-            }
-
-            val stats = ImageProcessor.calculateFaceCropStats(image, mainFace.bbox)
-            if (stats == null || stats.minSidePx < 100) {
-                return@withContext Result.failure(IllegalArgumentException("Face in profile photo is too small"))
-            }
-
-            val kps = mainFace.kps ?: return@withContext Result.failure(
-                IllegalArgumentException("No facial landmarks detected")
-            )
-
-            // Step 2: Align face to 112x112
-            val alignedBitmap = arcFaceEmbedder.alignFace(image, kps)
-
-            // Step 3: Extract embedding using w600k_r50 session
-            val embedding = sessionManager.withSession(ModelType.RECOGNITION) { env, session ->
-                arcFaceEmbedder.extractEmbedding(env, session, alignedBitmap)
-            }
-
-            Result.success(embedding)
+            val assets = context.assets.list(MODELS_ASSET_DIR)?.toSet() ?: emptySet()
+            assets.contains(YUNET_FILE_NAME) && assets.contains(SFACE_FILE_NAME)
         } catch (e: Exception) {
-            Result.failure(e)
+            Log.e(TAG, "Failed to check model assets", e)
+            false
         }
     }
 
-    override suspend fun verifyPunchFrames(
-        frames: List<Bitmap>,
+    override suspend fun prepare(): Boolean = withContext(Dispatchers.IO) {
+        engineMutex.withLock {
+            ensureInitializedLocked()
+        }
+    }
+
+    override suspend fun extractReferenceEmbedding(image: Bitmap): Result<FloatArray> = withContext(Dispatchers.Default) {
+        engineMutex.withLock {
+            if (!ensureInitializedLocked()) {
+                return@withContext Result.failure(
+                    IllegalStateException("OpenCV YuNet/SFace models failed to initialize")
+                )
+            }
+            val detector = faceDetector!!
+            val recognizer = faceRecognizer!!
+
+            var bgrMat: Mat? = null
+            var faces: Mat? = null
+            var alignedFace: Mat? = null
+            var featureMat: Mat? = null
+            val (scaledBitmap, recycledNeeded) = scaleDownIfNeeded(image, MAX_PROCESS_DIM)
+
+            try {
+                bgrMat = bitmapToBgrMat(scaledBitmap)
+                detector.setInputSize(Size(bgrMat.cols().toDouble(), bgrMat.rows().toDouble()))
+                faces = Mat()
+                detector.detect(bgrMat, faces)
+
+                val count = faces.rows()
+                if (count == 0) {
+                    return@withContext Result.failure(IllegalArgumentException("No face found in profile photo"))
+                }
+                if (count > 1) {
+                    return@withContext Result.failure(IllegalArgumentException("More than one face in profile photo"))
+                }
+
+                val faceRow = faces.row(0)
+                try {
+                    val w = faceRow.get(0, 2)[0].toFloat()
+                    val h = faceRow.get(0, 3)[0].toFloat()
+                    val score = faceRow.get(0, 14)[0].toFloat()
+
+                    if (score < MIN_DETECTION_SCORE) {
+                        return@withContext Result.failure(IllegalArgumentException("Face in profile photo is unclear"))
+                    }
+                    if (min(w, h) < MIN_FACE_SIZE_PX) {
+                        return@withContext Result.failure(IllegalArgumentException("Face in profile photo is too small"))
+                    }
+
+                    alignedFace = Mat()
+                    recognizer.alignCrop(bgrMat, faceRow, alignedFace)
+
+                    featureMat = Mat()
+                    recognizer.feature(alignedFace, featureMat)
+
+                    val floats = FloatArray(FaceVerifier.EMBEDDING_DIM)
+                    featureMat.get(0, 0, floats)
+                    Result.success(floats)
+                } finally {
+                    faceRow.release()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "extractReferenceEmbedding failed", e)
+                Result.failure(e)
+            } finally {
+                featureMat?.release()
+                alignedFace?.release()
+                faces?.release()
+                bgrMat?.release()
+                if (recycledNeeded) scaledBitmap.recycle()
+            }
+        }
+    }
+
+    override suspend fun detectSingleClearFace(image: Bitmap): FaceDetectionCheck = withContext(Dispatchers.Default) {
+        engineMutex.withLock {
+            if (!ensureInitializedLocked()) {
+                return@withContext FaceDetectionCheck.EngineNotReady
+            }
+            val detector = faceDetector!!
+
+            var bgrMat: Mat? = null
+            var faces: Mat? = null
+            val (scaledBitmap, recycledNeeded) = scaleDownIfNeeded(image, MAX_PREVIEW_DIM)
+
+            try {
+                bgrMat = bitmapToBgrMat(scaledBitmap)
+                detector.setInputSize(Size(bgrMat.cols().toDouble(), bgrMat.rows().toDouble()))
+                faces = Mat()
+                detector.detect(bgrMat, faces)
+
+                val count = faces.rows()
+                when {
+                    count == 0 -> FaceDetectionCheck.NoFace
+                    count > 1 -> FaceDetectionCheck.MultipleFaces(count)
+                    else -> {
+                        val w = faces.get(0, 2)[0].toFloat()
+                        val h = faces.get(0, 3)[0].toFloat()
+                        val score = faces.get(0, 14)[0].toFloat()
+                        if (score < MIN_DETECTION_SCORE || min(w, h) < MIN_PREVIEW_FACE_SIZE_PX) {
+                            FaceDetectionCheck.FaceUnclearOrTooSmall
+                        } else {
+                            FaceDetectionCheck.ClearSingleFace(score)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "detectSingleClearFace error: ${e.message}")
+                FaceDetectionCheck.NoFace
+            } finally {
+                faces?.release()
+                bgrMat?.release()
+                if (recycledNeeded) scaledBitmap.recycle()
+            }
+        }
+    }
+
+    override suspend fun verifySinglePhoto(
+        image: Bitmap,
         referenceEmbedding: FloatArray,
         threshold: Float,
-        minFramesPassing: Int,
-        captureEvidence: Boolean,
-        minPairwiseConsistency: Float,
-        minFrameFloorRatio: Float
+        captureEvidence: Boolean
     ): FaceVerificationResult = withContext(Dispatchers.Default) {
-        try {
-            if (!areModelsReady()) {
-                val missing = ModelType.entries.filter {
-                    val file = File(modelDownloader.modelsDir, it.fileName)
-                    !file.exists() || file.length() == 0L
-                }.map { it.modelName }
-                return@withContext FaceVerificationResult.ModelMissingOrCorrupt(missing)
-            }
-
-            if (frames.isEmpty()) {
-                return@withContext FaceVerificationResult.NoFaceDetected
-            }
-
-            // =========================================================================
-            // Pass 1: Optimized Strided Face Detection (det_10g.onnx)
-            // =========================================================================
-            data class RawDetection(val image: Bitmap, val face: FaceDetection, val sharpness: Float)
-            val validDetections = mutableListOf<RawDetection>()
-            var multipleFacesCount = 0
-            var sampledDetectionCount = 0
-
-            // Sample key frames evenly (target: ~6 to 8 face detections max for speed)
-            val stride = max(1, frames.size / 8)
-
-            sessionManager.withSession(ModelType.DETECTION) { env, session ->
-                var lastValidFace: FaceDetection? = null
-
-                for (idx in frames.indices) {
-                    val frame = frames[idx]
-                    val isKeyFrame = (idx % stride == 0) || (idx == frames.lastIndex)
-
-                    var faceToUse: FaceDetection? = null
-
-                    if (isKeyFrame) {
-                        sampledDetectionCount++
-                        val detections = scrfdDetector.detect(env, session, frame)
-
-                        if (detections.isNotEmpty()) {
-                            val sorted = detections.sortedByDescending { it.area }
-                            val main = sorted[0]
-
-                            if (sorted.size > 1 && sorted[1].area > 0.3f * main.area) {
-                                multipleFacesCount++
-                            } else if (main.score >= 0.50f) {
-                                faceToUse = main
-                                lastValidFace = main
-                            }
-                        }
-                    } else {
-                        // Intermediate frame: reuse last detected bounding box if face hasn't moved abruptly
-                        faceToUse = lastValidFace
-                    }
-
-                    if (faceToUse != null) {
-                        val stats = ImageProcessor.calculateFaceCropStats(frame, faceToUse.bbox)
-                        if (stats != null && stats.minSidePx >= 100) {
-                            validDetections.add(RawDetection(frame, faceToUse, stats.sharpness))
-                        }
-                    }
-                }
-            }
-
-            if (sampledDetectionCount > 0 && multipleFacesCount > 0.3f * sampledDetectionCount) {
-                return@withContext FaceVerificationResult.MultipleFacesDetected(multipleFacesCount)
-            }
-
-            if (validDetections.isEmpty()) {
-                return@withContext FaceVerificationResult.NoFaceDetected
-            }
-
-            // =========================================================================
-            // Pass 2: 3D Landmarks & Liveness (1k3d68.onnx)
-            // =========================================================================
-            val frameRecords = mutableListOf<FrameRecord>()
-
-            sessionManager.withSession(ModelType.LANDMARK_3D_68) { env, session ->
-                for (det in validDetections) {
-                    val landmarks3d = landmarkRunner.extractLandmarks(env, session, det.image, det.face.bbox)
-                    frameRecords.add(
-                        FrameRecord(
-                            image = det.image,
-                            face = det.face,
-                            pts = landmarks3d.points,
-                            sharpness = det.sharpness,
-                            yaw = landmarks3d.yaw
-                        )
-                    )
-                }
-            }
-
-            // Run Liveness evaluation if multiple frames are available
-            if (frameRecords.size >= 2) {
-                val signals = livenessEngine.computeSignals(frameRecords)
-                val verdict = livenessEngine.evaluateVerdict(signals, isIdentityConsistent = true)
-
-                if (verdict.isFailed) {
-                    return@withContext FaceVerificationResult.LivenessFailed(
-                        verdict.reason ?: "Liveness check failed"
-                    )
-                }
-            }
-
-            // =========================================================================
-            // Pass 3: ArcFace Recognition (w600k_r50.onnx)
-            // =========================================================================
-            // Select top 3 sharpest frontal frames for embedding comparison
-            val frontal = frameRecords.filter { abs(it.yaw) <= 0.25f }.ifEmpty { frameRecords }
-            val bestRecords = frontal.sortedByDescending { it.sharpness }.take(3)
-
-            val sims = mutableListOf<Float>()
-            val frameEmbeddings = mutableListOf<FloatArray>()
-            val evidenceList = mutableListOf<EvidenceFrameBytes>()
-            var bestAlignedBitmap: Bitmap? = null
-            var bestEmbedding: FloatArray? = null
-            var bestFrameBitmap: Bitmap? = null
-            var bestScore = -1f
-
-            sessionManager.withSession(ModelType.RECOGNITION) { env, session ->
-                for ((idx, rec) in bestRecords.withIndex()) {
-                    val kps = rec.face.kps ?: continue
-                    val aligned = arcFaceEmbedder.alignFace(rec.image, kps)
-                    val embedding = arcFaceEmbedder.extractEmbedding(env, session, aligned)
-                    val sim = MathUtils.cosineSimilarity(referenceEmbedding, embedding)
-                    sims.add(sim)
-                    frameEmbeddings.add(embedding)
-
-                    if (captureEvidence) {
-                        EvidenceFrameEncoder.encodeFaceCenteredJpeg(rec.image, rec.face.bbox)?.let { bytes ->
-                            evidenceList.add(EvidenceFrameBytes(idx + 1, bytes, sim))
-                        }
-                    }
-
-                    if (bestAlignedBitmap == null || sim > bestScore) {
-                        bestScore = sim
-                        bestAlignedBitmap = aligned
-                        bestEmbedding = embedding
-                        bestFrameBitmap = rec.image
-                    }
-                }
-            }
-
-            if (sims.isEmpty() || bestAlignedBitmap == null || bestEmbedding == null) {
-                return@withContext FaceVerificationResult.NoFaceDetected
-            }
-
-            val policy = FaceMatchPolicyEvaluator.evaluate(
-                scores = sims,
-                embeddings = frameEmbeddings,
-                threshold = threshold,
-                minFramesPassing = minFramesPassing,
-                minPairwiseConsistency = minPairwiseConsistency,
-                minFrameFloorRatio = minFrameFloorRatio
+        if (referenceEmbedding.size != FaceVerifier.EMBEDDING_DIM) {
+            return@withContext FaceVerificationResult.Error(
+                IllegalStateException("Incompatible reference embedding size: ${referenceEmbedding.size}"),
+                "Reference embedding is incompatible with current face model. Refresh profile photo."
             )
-            policy.rejectReason?.let { Log.w("FaceVerifierImpl", "Match rejected: $it") }
+        }
 
-            val rawBestScore = policy.bestScore
-            val calibratedScore = MathUtils.calibrateConfidence(rawBestScore)
-            val calibratedThreshold = if (threshold <= 0.50f) MathUtils.calibrateConfidence(threshold) else threshold
-
-            return@withContext when (policy.outcome) {
-                MatchPolicyOutcome.INSUFFICIENT_FRAMES -> FaceVerificationResult.InsufficientFrames(
-                    score = calibratedScore,
-                    threshold = calibratedThreshold,
-                    frameScores = sims.toList()
-                )
-                MatchPolicyOutcome.IDENTITY_INCONSISTENT -> FaceVerificationResult.LivenessFailed(
-                    "Face changed during capture. Please keep only your face steady in frame."
-                )
-                MatchPolicyOutcome.FRAME_BELOW_FLOOR,
-                MatchPolicyOutcome.MISMATCH -> FaceVerificationResult.Mismatch(
-                    score = calibratedScore,
-                    threshold = calibratedThreshold,
-                    bestFrameBitmap = bestFrameBitmap,
-                    frameScores = sims.toList()
-                )
-                MatchPolicyOutcome.MATCH -> FaceVerificationResult.Match(
-                    score = calibratedScore,
-                    threshold = calibratedThreshold,
-                    alignedFaceBitmap = bestAlignedBitmap!!,
-                    embedding = bestEmbedding!!,
-                    frameScores = sims.toList(),
-                    evidenceFrames = evidenceList.toList()
+        engineMutex.withLock {
+            if (!ensureInitializedLocked()) {
+                return@withContext FaceVerificationResult.ModelMissingOrCorrupt(
+                    listOf(YUNET_FILE_NAME, SFACE_FILE_NAME)
                 )
             }
-        } catch (e: Exception) {
-            FaceVerificationResult.Error(e, e.message ?: "Verification failed unexpectedly")
+            val detector = faceDetector!!
+            val recognizer = faceRecognizer!!
+
+            var bgrMat: Mat? = null
+            var faces: Mat? = null
+            var alignedFace: Mat? = null
+            var liveFeatureMat: Mat? = null
+            var refFeatureMat: Mat? = null
+            val (scaledBitmap, recycledNeeded) = scaleDownIfNeeded(image, MAX_PROCESS_DIM)
+
+            try {
+                bgrMat = bitmapToBgrMat(scaledBitmap)
+                detector.setInputSize(Size(bgrMat.cols().toDouble(), bgrMat.rows().toDouble()))
+                faces = Mat()
+                detector.detect(bgrMat, faces)
+
+                val count = faces.rows()
+                if (count == 0) {
+                    return@withContext FaceVerificationResult.NoFaceDetected
+                }
+                if (count > 1) {
+                    return@withContext FaceVerificationResult.MultipleFacesDetected(count)
+                }
+
+                val faceRow = faces.row(0)
+                try {
+                    val x = faceRow.get(0, 0)[0].toFloat()
+                    val y = faceRow.get(0, 1)[0].toFloat()
+                    val w = faceRow.get(0, 2)[0].toFloat()
+                    val h = faceRow.get(0, 3)[0].toFloat()
+                    val detScore = faceRow.get(0, 14)[0].toFloat()
+
+                    if (detScore < MIN_DETECTION_SCORE || min(w, h) < MIN_FACE_SIZE_PX) {
+                        return@withContext FaceVerificationResult.NoFaceDetected
+                    }
+
+                    alignedFace = Mat()
+                    recognizer.alignCrop(bgrMat, faceRow, alignedFace)
+
+                    liveFeatureMat = Mat()
+                    recognizer.feature(alignedFace, liveFeatureMat)
+
+                    refFeatureMat = Mat(1, FaceVerifier.EMBEDDING_DIM, CvType.CV_32F)
+                    refFeatureMat.put(0, 0, referenceEmbedding)
+
+                    val cosineScore = recognizer.match(
+                        refFeatureMat,
+                        liveFeatureMat,
+                        FaceRecognizerSF.FR_COSINE
+                    ).toFloat()
+
+                    val liveFloats = FloatArray(FaceVerifier.EMBEDDING_DIM)
+                    liveFeatureMat.get(0, 0, liveFloats)
+
+                    val alignedBitmap = matBgrToBitmap(alignedFace)
+                    val bbox = RectF(x, y, x + w, y + h)
+
+                    if (cosineScore >= threshold) {
+                        val evidence = if (captureEvidence) {
+                            EvidenceFrameEncoder.encodeFaceCenteredJpeg(scaledBitmap, bbox)?.let { bytes ->
+                                listOf(EvidenceFrameBytes(frameIndex = 1, jpegBytes = bytes, frameScore = cosineScore))
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                        FaceVerificationResult.Match(
+                            score = cosineScore,
+                            threshold = threshold,
+                            alignedFaceBitmap = alignedBitmap,
+                            embedding = liveFloats,
+                            frameScores = listOf(cosineScore),
+                            evidenceFrames = evidence
+                        )
+                    } else {
+                        FaceVerificationResult.Mismatch(
+                            score = cosineScore,
+                            threshold = threshold,
+                            bestFrameBitmap = alignedBitmap,
+                            frameScores = listOf(cosineScore)
+                        )
+                    }
+                } finally {
+                    faceRow.release()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "verifySinglePhoto failed", e)
+                FaceVerificationResult.Error(e, e.message ?: "Face verification error")
+            } finally {
+                refFeatureMat?.release()
+                liveFeatureMat?.release()
+                alignedFace?.release()
+                faces?.release()
+                bgrMat?.release()
+                if (recycledNeeded) scaledBitmap.recycle()
+            }
         }
     }
 
     override fun releaseResources() {
-        sessionManager.releaseAllSessions()
+        faceDetector = null
+        faceRecognizer = null
+    }
+
+    private fun ensureInitializedLocked(): Boolean {
+        if (faceDetector != null && faceRecognizer != null) return true
+
+        if (!openCvLoaded) {
+            openCvLoaded = try {
+                OpenCVLoader.initLocal()
+            } catch (t: Throwable) {
+                Log.e(TAG, "OpenCVLoader.initLocal() threw", t)
+                false
+            }
+            if (!openCvLoaded) {
+                Log.e(TAG, "OpenCV native library failed to load")
+                return false
+            }
+        }
+
+        return try {
+            val yunetPath = copyModelAssetIfNeeded(YUNET_FILE_NAME)
+            val sfacePath = copyModelAssetIfNeeded(SFACE_FILE_NAME)
+
+            if (faceDetector == null) {
+                faceDetector = FaceDetectorYN.create(
+                    yunetPath,
+                    "",
+                    Size(640.0, 640.0),
+                    MIN_DETECTION_SCORE,
+                    NMS_THRESHOLD,
+                    TOP_K
+                )
+            }
+            if (faceRecognizer == null) {
+                faceRecognizer = FaceRecognizerSF.create(
+                    sfacePath,
+                    ""
+                )
+            }
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to create FaceDetectorYN / FaceRecognizerSF (int8)", t)
+            faceDetector = null
+            faceRecognizer = null
+            false
+        }
+    }
+
+    private fun copyModelAssetIfNeeded(fileName: String): String {
+        val modelsDir = File(context.filesDir, MODELS_ASSET_DIR).apply { mkdirs() }
+        val outFile = File(modelsDir, fileName)
+        val assetPath = "$MODELS_ASSET_DIR/$fileName"
+
+        val assetSize = try {
+            context.assets.openFd(assetPath).use { it.length }
+        } catch (_: Exception) {
+            -1L
+        }
+
+        if (outFile.exists() && outFile.length() > 0L && (assetSize <= 0L || outFile.length() == assetSize)) {
+            return outFile.absolutePath
+        }
+
+        context.assets.open(assetPath).use { input ->
+            FileOutputStream(outFile).use { output ->
+                input.copyTo(output)
+            }
+        }
+        return outFile.absolutePath
+    }
+
+    private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Pair<Bitmap, Boolean> {
+        val longSide = max(bitmap.width, bitmap.height)
+        if (longSide <= maxDim) return bitmap to false
+        val scale = maxDim.toFloat() / longSide.toFloat()
+        val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true) to true
+    }
+
+    private fun bitmapToBgrMat(bitmap: Bitmap): Mat {
+        val argbBitmap = if (bitmap.config == Bitmap.Config.ARGB_8888) {
+            bitmap
+        } else {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        val rgbaMat = Mat()
+        val bgrMat = Mat()
+        try {
+            Utils.bitmapToMat(argbBitmap, rgbaMat)
+            Imgproc.cvtColor(rgbaMat, bgrMat, Imgproc.COLOR_RGBA2BGR)
+            return bgrMat
+        } finally {
+            rgbaMat.release()
+            if (argbBitmap !== bitmap) argbBitmap.recycle()
+        }
+    }
+
+    private fun matBgrToBitmap(bgrMat: Mat): Bitmap {
+        val rgbaMat = Mat()
+        try {
+            Imgproc.cvtColor(bgrMat, rgbaMat, Imgproc.COLOR_BGR2RGBA)
+            val bmp = Bitmap.createBitmap(rgbaMat.cols(), rgbaMat.rows(), Bitmap.Config.ARGB_8888)
+            Utils.matToBitmap(rgbaMat, bmp)
+            return bmp
+        } finally {
+            rgbaMat.release()
+        }
+    }
+
+    companion object {
+        private const val TAG = "FaceVerifierImpl"
+        private const val MODELS_ASSET_DIR = "models"
+        const val YUNET_FILE_NAME = "face_detection_yunet_2023mar.onnx"
+        const val SFACE_FILE_NAME = "face_recognition_sface_2021dec_int8.onnx"
+
+        private const val MAX_PROCESS_DIM = 960
+        private const val MAX_PREVIEW_DIM = 640
+        private const val MIN_DETECTION_SCORE = 0.7f
+        private const val NMS_THRESHOLD = 0.3f
+        private const val TOP_K = 50
+        private const val MIN_FACE_SIZE_PX = 60f
+        private const val MIN_PREVIEW_FACE_SIZE_PX = 50f
     }
 }

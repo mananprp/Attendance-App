@@ -34,7 +34,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PunchEvidenceEntity::class,
         ProxyRosterEmployeeEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -208,6 +208,15 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE day_summary ADD COLUMN shift_id INTEGER")
                 db.execSQL("ALTER TABLE day_summary ADD COLUMN shift_name TEXT")
                 db.execSQL("ALTER TABLE proxy_roster_cache ADD COLUMN in_punch_uuid TEXT")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_local ADD COLUMN embedding_model_version TEXT")
+                db.execSQL("UPDATE user_local SET reference_embedding = NULL")
+                db.execSQL("ALTER TABLE proxy_roster_cache ADD COLUMN embedding_model_version TEXT")
+                db.execSQL("UPDATE proxy_roster_cache SET embedding = NULL")
             }
         }
     }

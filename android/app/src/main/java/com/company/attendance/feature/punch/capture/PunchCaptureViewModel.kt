@@ -95,18 +95,24 @@ class PunchCaptureViewModel @Inject constructor(
     private var verifiedProxyPhotoHash: String? = null
     private var verifiedProxyPhotoVersion: Int? = null
 
-    private var currentStreamingSession: com.company.attendance.face.verifier.StreamingPunchSession? = null
+    private var capturedPhotoBitmap: Bitmap? = null
     private var sampledFramesCount: Int = 0
     private var captureStartTimeMs: Long = 0L
     private var lastSampleTimeMs: Long = 0L
+    private var punchFlowStartMs: Long = 0L
+    private var lastPreviewCheckMs: Long = 0L
+    @Volatile
+    private var isCheckingPreviewFrame: Boolean = false
 
     private val timeFormatter = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.getDefault())
     private val dateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault())
 
     companion object {
-        const val CAPTURE_DURATION_MS = 2500L // 2.5 seconds capture window
-        const val MIN_REQUIRED_FRAMES = 8
-        const val TARGET_SAMPLE_INTERVAL_MS = 120L // ~8-10 FPS
+        const val CAPTURE_DURATION_MS = 2500L // kept for backwards compatibility
+        const val MIN_REQUIRED_FRAMES = 1
+        const val TARGET_SAMPLE_INTERVAL_MS = 120L
+        const val PREVIEW_CHECK_INTERVAL_MS = 200L
+        const val MAX_MATCH_FAILURES = 3
     }
 
     /**
@@ -303,19 +309,55 @@ class PunchCaptureViewModel @Inject constructor(
         return (now - lastSampleTimeMs >= TARGET_SAMPLE_INTERVAL_MS)
     }
 
+    fun shouldSamplePreviewNow(): Boolean {
+        if (_uiState.value.step != CaptureStep.READY || isCheckingPreviewFrame) return false
+        val now = System.currentTimeMillis()
+        return (now - lastPreviewCheckMs >= PREVIEW_CHECK_INTERVAL_MS)
+    }
+
+    fun onPreviewFrameForAutoCapture(bitmap: Bitmap) {
+        if (_uiState.value.step != CaptureStep.READY || isCheckingPreviewFrame) return
+        lastPreviewCheckMs = System.currentTimeMillis()
+        if (punchFlowStartMs == 0L) punchFlowStartMs = lastPreviewCheckMs
+        isCheckingPreviewFrame = true
+
+        viewModelScope.launch {
+            try {
+                when (faceVerifier.detectSingleClearFace(bitmap)) {
+                    is com.company.attendance.core.interfaces.FaceDetectionCheck.ClearSingleFace -> {
+                        if (_uiState.value.step == CaptureStep.READY) {
+                            capturedPhotoBitmap = bitmap
+                            sampledFramesCount = 1
+                            _uiState.update { it.copy(guidanceText = null, sampledFramesCount = 1) }
+                            processCapturedFrames()
+                        }
+                    }
+                    is com.company.attendance.core.interfaces.FaceDetectionCheck.NoFace -> {
+                        _uiState.update { it.copy(guidanceText = "Position your face in the frame") }
+                    }
+                    is com.company.attendance.core.interfaces.FaceDetectionCheck.MultipleFaces -> {
+                        _uiState.update { it.copy(guidanceText = "Only one person in frame") }
+                    }
+                    is com.company.attendance.core.interfaces.FaceDetectionCheck.FaceUnclearOrTooSmall -> {
+                        _uiState.update { it.copy(guidanceText = "Move closer and hold still") }
+                    }
+                    is com.company.attendance.core.interfaces.FaceDetectionCheck.EngineNotReady -> {
+                        _uiState.update { it.copy(guidanceText = "Loading face engine...") }
+                    }
+                }
+            } finally {
+                isCheckingPreviewFrame = false
+            }
+        }
+    }
+
     /**
      * User clicks the Capture button to start 2.5s face verification recording.
      */
     fun startCapture() {
         if (_uiState.value.step != CaptureStep.READY) return
 
-        currentStreamingSession?.cancel()
-        currentStreamingSession = faceVerifier.startStreamingSession(
-            scope = viewModelScope,
-            isProxyMode = isProxyMode,
-            minDominantFaceRatio = remoteConfigRepository.getProxyMinDominantFaceRatio()
-        )
-
+        capturedPhotoBitmap = null
         sampledFramesCount = 0
         captureStartTimeMs = System.currentTimeMillis()
         lastSampleTimeMs = 0L
@@ -332,34 +374,22 @@ class PunchCaptureViewModel @Inject constructor(
     }
 
     /**
-     * Ingests a camera preview frame from CameraX analyzer directly into the streaming pipeline.
+     * Ingests a single captured photo frame from CameraX and runs single-photo verification.
      */
     fun onFrameSampled(bitmap: Bitmap) {
         if (_uiState.value.step != CaptureStep.CAPTURING) return
 
-        val now = System.currentTimeMillis()
-        if (now - lastSampleTimeMs < TARGET_SAMPLE_INTERVAL_MS) {
-            return
-        }
-        lastSampleTimeMs = now
-        sampledFramesCount++
-
-        currentStreamingSession?.submit(bitmap)
-
-        val elapsedMs = now - captureStartTimeMs
-        val progress = (elapsedMs.toFloat() / CAPTURE_DURATION_MS).coerceIn(0f, 1f)
+        capturedPhotoBitmap = bitmap
+        sampledFramesCount = 1
 
         _uiState.update {
             it.copy(
-                captureProgress = progress,
-                sampledFramesCount = sampledFramesCount
+                captureProgress = 1f,
+                sampledFramesCount = 1
             )
         }
 
-        // If capture window elapsed and we have sufficient frames, trigger verification finish
-        if (elapsedMs >= CAPTURE_DURATION_MS && sampledFramesCount >= MIN_REQUIRED_FRAMES) {
-            processCapturedFrames()
-        }
+        processCapturedFrames()
     }
 
     /**
@@ -431,9 +461,9 @@ class PunchCaptureViewModel @Inject constructor(
                             _uiState.update {
                                 it.copy(
                                     step = CaptureStep.FAILURE,
-                                    failureTitle = "Face Profile Required",
-                                    failureMessage = "Your face profile needs to refresh. Connect to the internet once and try again.",
-                                    failureReason = "Face profile proof could not be verified."
+                                    failureTitle = "Profile Photo Unavailable",
+                                    failureMessage = "Profile photo is not available offline. Connect to the internet and try again.",
+                                    failureReason = "Face profile proof could not be verified offline."
                                 )
                             }
                             return@launch
@@ -443,14 +473,17 @@ class PunchCaptureViewModel @Inject constructor(
 
                 val userEntity = userLocalDao.getUserDirect(currentUserId)
 
-                // Direct Employee ID cross-check against profile owner
-                if (overrideReferenceEmbeddingBytes == null && userEntity != null && !userEntity.ownerUserId.equals(currentUserId, ignoreCase = true)) {
+                // Direct Employee ID & model version cross-check against profile owner
+                if (overrideReferenceEmbeddingBytes == null && userEntity != null &&
+                    (!userEntity.ownerUserId.equals(currentUserId, ignoreCase = true) ||
+                        userEntity.embeddingModelVersion != faceVerifier.modelVersion)
+                ) {
                     _uiState.update {
                         it.copy(
                             step = CaptureStep.FAILURE,
-                            failureTitle = "Account Mismatch",
-                            failureMessage = "Stored face profile does not belong to logged-in employee ($currentUserId). Connect to the internet once to refresh.",
-                            failureReason = "Employee ID mismatch: expected $currentUserId, found ${userEntity.ownerUserId ?: "none"}."
+                            failureTitle = "Profile Refresh Required",
+                            failureMessage = "Stored face profile does not match current account or face model ($currentUserId). Connect to the internet once to refresh.",
+                            failureReason = "Binding mismatch: owner=${userEntity.ownerUserId ?: "none"}, model=${userEntity.embeddingModelVersion ?: "none"}."
                         )
                     }
                     return@launch
@@ -478,35 +511,22 @@ class PunchCaptureViewModel @Inject constructor(
             val referenceEmbedding = CameraCaptureUtils.byteArrayToFloatArray(finalEmbeddingBytes)
             val config = remoteConfigRepository.getConfig()
             val threshold = config.matchThreshold
-            val minFrames = config.minFramesPassing
             val captureEvidence = if (isProxyMode) {
                 remoteConfigRepository.isProxyEvidenceRequired()
             } else {
                 tokenStorage.isEvidenceCaptureEnabled()
             }
-            val minPairwise = remoteConfigRepository.getMinPairwiseConsistency()
-            val minFloorRatio = remoteConfigRepository.getMinFrameFloorRatio()
 
-            val streamingSession = currentStreamingSession
-            val result = if (streamingSession != null) {
-                streamingSession.finish(
+            val photo = capturedPhotoBitmap
+            val result = if (photo != null) {
+                faceVerifier.verifySinglePhoto(
+                    image = photo,
                     referenceEmbedding = referenceEmbedding,
                     threshold = threshold,
-                    minFramesPassing = minFrames,
-                    captureEvidence = captureEvidence,
-                    minPairwiseConsistency = minPairwise,
-                    minFrameFloorRatio = minFloorRatio
+                    captureEvidence = captureEvidence
                 )
             } else {
-                faceVerifier.verifyPunchFrames(
-                    frames = emptyList(),
-                    referenceEmbedding = referenceEmbedding,
-                    threshold = threshold,
-                    minFramesPassing = minFrames,
-                    captureEvidence = captureEvidence,
-                    minPairwiseConsistency = minPairwise,
-                    minFrameFloorRatio = minFloorRatio
-                )
+                FaceVerificationResult.NoFaceDetected
             }
 
             handleVerificationResult(result, threshold)
@@ -721,11 +741,13 @@ class PunchCaptureViewModel @Inject constructor(
                     if (isProxyMode) {
                         com.company.attendance.sync.worker.ProxySyncWorker.enqueue(context)
                     }
+                    val elapsedMs = if (punchFlowStartMs > 0L) System.currentTimeMillis() - punchFlowStartMs else null
                     _uiState.update {
                         it.copy(
                             step = CaptureStep.SUCCESS,
                             matchScore = result.score,
                             requiredThreshold = result.threshold,
+                            verificationElapsedMs = elapsedMs,
                             recordedTimeFormatted = formattedTime,
                             recordedDateFormatted = formattedDate,
                             isTimeUnverified = trustedTime.isUnverified,
@@ -749,37 +771,28 @@ class PunchCaptureViewModel @Inject constructor(
                 }
             }
 
-            is FaceVerificationResult.InsufficientFrames -> {
-                _uiState.update {
-                    it.copy(
-                        step = CaptureStep.FAILURE,
-                        failureTitle = "Hold Still",
-                        failureMessage = "Hold still and try again. At least 2 clear facial frames are required for verification.",
-                        failureReason = "Insufficient clear frames captured (${result.frameScores.size} frame(s) processed)."
-                    )
-                }
-            }
-
             is FaceVerificationResult.Mismatch -> {
                 val config = remoteConfigRepository.getConfig()
                 val subjectId = if (isProxyMode) targetUserId else (tokenStorage.getUserId() ?: "")
+                val attempts = _uiState.value.failedMatchAttempts + 1
                 val cooldown = punchAttemptGuard.recordFailure(
                     userId = subjectId,
                     maxAttempts = config.maxFailedAttempts,
                     cooldownSeconds = config.cooldownSeconds
                 )
+                val maxReached = attempts >= MAX_MATCH_FAILURES || cooldown.isBlocked
 
-                val failureTitle = if (cooldown.isBlocked) "Too Many Attempts" else "Face Mismatch"
-                val failureMessage = if (cooldown.isBlocked) {
-                    "Too many failed face match attempts. Please wait ${cooldown.remainingSeconds} seconds before trying again."
+                val failureTitle = if (maxReached) {
+                    "Ask your supervisor to mark you"
                 } else {
-                    "The captured face does not match your registered profile photo."
+                    "Retake photo"
                 }
-                val failureReason = if (cooldown.isBlocked) {
-                    "Match score: ${(result.score * 100).toInt()}% (Required: ${(result.threshold * 100).toInt()}%). Cooldown active (${cooldown.remainingSeconds}s)."
+                val failureMessage = if (maxReached) {
+                    "Face verification failed 3 times. Ask your supervisor to mark your attendance."
                 } else {
-                    "Match score: ${(result.score * 100).toInt()}% (Required: ${(result.threshold * 100).toInt()}%)"
+                    "Face did not match your registered profile photo. Please retake photo."
                 }
+                val failureReason = "Score: ${String.format(Locale.US, "%.3f", result.score)} (Required: ${String.format(Locale.US, "%.3f", result.threshold)})"
 
                 _uiState.update {
                     it.copy(
@@ -788,7 +801,9 @@ class PunchCaptureViewModel @Inject constructor(
                         failureMessage = failureMessage,
                         failureReason = failureReason,
                         matchScore = result.score,
-                        requiredThreshold = result.threshold
+                        requiredThreshold = result.threshold,
+                        failedMatchAttempts = attempts,
+                        isMaxFailuresReached = maxReached
                     )
                 }
             }
@@ -797,9 +812,9 @@ class PunchCaptureViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         step = CaptureStep.FAILURE,
-                        failureTitle = "No Face Detected",
-                        failureMessage = "No face was detected. Please ensure your face is clearly visible inside the oval frame.",
-                        failureReason = "No bounding box detected above confidence threshold."
+                        failureTitle = "Retake photo",
+                        failureMessage = "No face was detected. Please retake photo.",
+                        failureReason = "No face detected in captured photo."
                     )
                 }
             }
@@ -808,24 +823,13 @@ class PunchCaptureViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         step = CaptureStep.FAILURE,
-                        failureTitle = "Multiple Faces Detected",
+                        failureTitle = "Retake photo",
                         failureMessage = if (isProxyMode) {
-                            "Only ${targetUserName.ifBlank { "the employee" }} should be in frame"
+                            "Only ${targetUserName.ifBlank { "the employee" }} should be in frame. Please retake photo."
                         } else {
-                            "Detected ${result.faceCount} faces in the camera frame. Only the employee should be visible."
+                            "Multiple faces detected. Only one person should be in frame."
                         },
                         failureReason = "Single person constraint violated (${result.faceCount} faces detected)."
-                    )
-                }
-            }
-
-            is FaceVerificationResult.LivenessFailed -> {
-                _uiState.update {
-                    it.copy(
-                        step = CaptureStep.FAILURE,
-                        failureTitle = "Check Failed",
-                        failureMessage = "Hold still, look at the camera in good lighting, and try again.",
-                        failureReason = result.reason
                     )
                 }
             }
@@ -1144,12 +1148,14 @@ class PunchCaptureViewModel @Inject constructor(
             return
         }
 
+        val elapsedMs = if (punchFlowStartMs > 0L) System.currentTimeMillis() - punchFlowStartMs else null
         _uiState.update {
             it.copy(
                 isSavingPunch = false,
                 step = CaptureStep.SUCCESS,
                 matchScore = matchResult.score,
-                requiredThreshold = 0f,
+                requiredThreshold = matchResult.threshold,
+                verificationElapsedMs = elapsedMs,
                 recordedTimeFormatted = formattedTime,
                 recordedDateFormatted = formattedDate,
                 isTimeUnverified = trustedTime.isUnverified,
@@ -1168,6 +1174,8 @@ class PunchCaptureViewModel @Inject constructor(
      * Restarts the capture session without consuming punch attempts.
      */
     fun onTryAgain() {
+        punchFlowStartMs = System.currentTimeMillis()
+        _uiState.update { it.copy(guidanceText = null) }
         prepareCaptureSession()
     }
 
@@ -1178,8 +1186,7 @@ class PunchCaptureViewModel @Inject constructor(
     }
 
     fun onCancelClicked() {
-        currentStreamingSession?.cancel()
-        currentStreamingSession = null
+        capturedPhotoBitmap = null
         viewModelScope.launch {
             _navigationEvents.send(PunchCaptureNavigationEvent.FinishCancel)
         }
@@ -1199,8 +1206,7 @@ class PunchCaptureViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        currentStreamingSession?.cancel()
-        currentStreamingSession = null
+        capturedPhotoBitmap = null
         faceVerifier.releaseResources()
     }
 }

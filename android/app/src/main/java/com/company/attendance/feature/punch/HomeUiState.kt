@@ -30,6 +30,7 @@ data class HomeUiState(
     val isSyncing: Boolean = false,
     val isCheckingGeofence: Boolean = false,
     val isNewLocationDay: Boolean = false,
+    val isRoamingPunchUser: Boolean = false,
     val shiftDisplayName: String? = null,
     val activeShiftCutoffFormatted: String? = null,
     val geofenceDialogState: GeofenceDialogState? = null,

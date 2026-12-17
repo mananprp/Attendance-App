@@ -146,6 +146,17 @@ fun PunchCaptureScreen(
         }
     }
 
+    LaunchedEffect(uiState.step) {
+        if (uiState.step == CaptureStep.SUCCESS) {
+            runCatching {
+                val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 85)
+                tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 250)
+                kotlinx.coroutines.delay(300)
+                tg.release()
+            }
+        }
+    }
+
     val context = LocalContext.current
     var isFlashEnabled by remember { mutableStateOf(false) }
     var isTorchEnabled by remember { mutableStateOf(false) }
@@ -266,7 +277,10 @@ fun PunchCaptureScreen(
                                 }
                             }
 
-                            if (viewModel.shouldSampleNow()) {
+                            if (viewModel.shouldSamplePreviewNow()) {
+                                val bitmap = CameraCaptureUtils.imageProxyToRotatedBitmap(imageProxy)
+                                viewModel.onPreviewFrameForAutoCapture(bitmap)
+                            } else if (viewModel.shouldSampleNow()) {
                                 val bitmap = CameraCaptureUtils.imageProxyToRotatedBitmap(imageProxy)
                                 viewModel.onFrameSampled(bitmap)
                             }
@@ -402,11 +416,13 @@ fun PunchCaptureScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (uiState.step == CaptureStep.CAPTURING) {
-                                "Hold still • Verifying facial embedding"
+                                "Hold still • Verifying photo"
+                            } else if (!uiState.guidanceText.isNullOrBlank()) {
+                                uiState.guidanceText!!
                             } else if (isProxy) {
                                 "Frame ${targetUserName.ifBlank { "employee" }} inside the oval"
                             } else {
-                                "Center your face in the oval frame"
+                                "Look at the camera to auto-capture"
                             },
                             style = AppTypographyTokens.BodyMedium.copy(
                                 fontWeight = FontWeight.Medium,
@@ -619,13 +635,13 @@ fun PunchCaptureScreen(
                     )
                     Spacer(modifier = Modifier.height(AppDimensions.Spacing24))
                     Text(
-                        text = "Verifying Face & Liveness...",
+                        text = "Verifying Face...",
                         style = AppTypographyTokens.Title.copy(color = Color.White),
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(AppDimensions.Spacing8))
                     Text(
-                        text = "Running on-device neural face pipeline",
+                        text = "Matching against profile photo",
                         style = AppTypographyTokens.BodyMedium.copy(color = Color.White.copy(alpha = 0.7f))
                     )
                 }
@@ -650,12 +666,19 @@ fun PunchCaptureScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CheckCircle,
-                        contentDescription = "Success",
-                        tint = AppSuccess,
-                        modifier = Modifier.size(72.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(120.dp)
+                            .background(AppSuccess.copy(alpha = 0.14f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = "Success",
+                            tint = AppSuccess,
+                            modifier = Modifier.size(96.dp)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(AppDimensions.Spacing16))
 
@@ -683,10 +706,11 @@ fun PunchCaptureScreen(
                         color = AppSecondaryText
                     )
 
-                    if (uiState.matchScore != null) {
+                    if (com.company.attendance.BuildConfig.DEBUG && uiState.matchScore != null) {
                         Spacer(modifier = Modifier.height(AppDimensions.Spacing12))
+                        val timeText = uiState.verificationElapsedMs?.let { " • ${it} ms" } ?: ""
                         Text(
-                            text = "Match Confidence: ${(uiState.matchScore!! * 100).toInt()}%",
+                            text = "Debug: Score ${String.format(java.util.Locale.US, "%.4f", uiState.matchScore!!)}$timeText",
                             style = AppTypographyTokens.CaptionMedium.copy(color = AppSuccess)
                         )
                     }
@@ -748,7 +772,7 @@ fun PunchCaptureScreen(
                         textAlign = TextAlign.Center
                     )
 
-                    if (uiState.failureReason != null) {
+                    if (com.company.attendance.BuildConfig.DEBUG && uiState.failureReason != null) {
                         Spacer(modifier = Modifier.height(AppDimensions.Spacing8))
                         Text(
                             text = uiState.failureReason!!,
@@ -759,18 +783,25 @@ fun PunchCaptureScreen(
 
                     Spacer(modifier = Modifier.height(AppDimensions.Spacing32))
 
-                    PrimaryButton(
-                        text = "Try Again",
-                        onClick = { viewModel.onTryAgain() },
-                        leadingIcon = Icons.Outlined.Refresh
-                    )
+                    if (!uiState.isMaxFailuresReached) {
+                        PrimaryButton(
+                            text = "Retake photo",
+                            onClick = { viewModel.onTryAgain() },
+                            leadingIcon = Icons.Outlined.Refresh
+                        )
 
-                    Spacer(modifier = Modifier.height(AppDimensions.Spacing12))
+                        Spacer(modifier = Modifier.height(AppDimensions.Spacing12))
 
-                    SecondaryButton(
-                        text = "Cancel",
-                        onClick = { viewModel.onCancelClicked() }
-                    )
+                        SecondaryButton(
+                            text = "Cancel",
+                            onClick = { viewModel.onCancelClicked() }
+                        )
+                    } else {
+                        PrimaryButton(
+                            text = "Back to Home",
+                            onClick = { viewModel.onCancelClicked() }
+                        )
+                    }
                 }
             }
         }

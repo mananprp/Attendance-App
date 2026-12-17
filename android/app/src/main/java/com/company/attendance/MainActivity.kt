@@ -44,6 +44,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var proxyRosterCacheRepository: com.company.attendance.feature.proxy.ProxyRosterCacheRepository
 
+    @Inject
+    lateinit var faceVerifier: com.company.attendance.core.interfaces.FaceVerifier
+
+    @Inject
+    lateinit var locationChecker: com.company.attendance.core.interfaces.LocationChecker
+
+    @Inject
+    lateinit var remoteConfigRepository: com.company.attendance.core.config.RemoteConfigRepository
+
     private val availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
     private val pendingForcedSignOutNotice = MutableStateFlow<String?>(null)
     private lateinit var updateDownloader: AppUpdateDownloader
@@ -80,6 +89,7 @@ class MainActivity : ComponentActivity() {
         // On app launch, silently refresh role, permissions, and evidence_capture_enabled from /users/me
         refreshUserAccessAsync()
         runForcedSignOutCheckAsync()
+        warmUpFaceEngineAndLocationAsync()
 
         val startDestination = if (tokenStorage.getToken() != null) {
             if (tokenStorage.hasPhoto()) {
@@ -190,6 +200,18 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (_: Exception) {
                 // Offline or transient error: keep stored permissions
+            }
+        }
+    }
+
+    private fun warmUpFaceEngineAndLocationAsync() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { faceVerifier.prepare() }
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (!tokenStorage.getToken().isNullOrBlank()) {
+                runCatching { remoteConfigRepository.fetchAndCacheConfig() }
+                runCatching { locationChecker.getCurrentCoordinates() }
             }
         }
     }

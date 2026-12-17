@@ -470,6 +470,7 @@ class HomeViewModel @Inject constructor(
                 isPunchOutBlocked = isPunchOutBlocked,
                 punchOutButtonText = punchOutButtonText,
                 isNewLocationDay = isNewLocationDay,
+                isRoamingPunchUser = tokenStorage.canRoamingPunch(),
                 shiftDisplayName = shiftDisplayName,
                 workedDurationFormatted = durationResult.formattedDuration,
                 ringProgress = durationResult.progress,
@@ -576,7 +577,7 @@ class HomeViewModel @Inject constructor(
             val todayDateLocal = trustedTimeProvider.getOfficeLocalDate().toString()
             val activeSummary = currentDaySummary ?: punchRepository.getDaySummary(userId, todayDateLocal)
 
-            if (activeSummary?.locationType == "NEW_LOCATION") {
+            if (activeSummary?.locationType == "NEW_LOCATION" && !tokenStorage.canRoamingPunch()) {
                 val anchorLat = activeSummary.anchorLat
                 val anchorLng = activeSummary.anchorLng
                 if (anchorLat != null && anchorLng != null && (anchorLat != 0.0 || anchorLng != 0.0)) {

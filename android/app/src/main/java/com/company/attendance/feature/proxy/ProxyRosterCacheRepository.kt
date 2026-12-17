@@ -102,6 +102,7 @@ class ProxyRosterCacheRepository @Inject constructor(
                             existing.photoHash != null &&
                             existing.photoHash == dto.photoHash &&
                             existing.photoVersion == dto.photoVersion &&
+                            existing.embeddingModelVersion == faceVerifier.modelVersion &&
                             existing.embedding != null &&
                             !existing.photoPath.isNullOrBlank() &&
                             File(existing.photoPath).exists()
@@ -130,6 +131,7 @@ class ProxyRosterCacheRepository @Inject constructor(
                                 photoHash = dto.photoHash,
                                 photoVersion = dto.photoVersion,
                                 embedding = embeddingBytes,
+                                embeddingModelVersion = if (embeddingBytes != null) faceVerifier.modelVersion else null,
                                 photoPath = photoPath,
                                 inTimeUtc = dto.inTime,
                                 outTimeUtc = dto.outTime,
@@ -187,7 +189,10 @@ class ProxyRosterCacheRepository @Inject constructor(
             val emp = proxyRosterDao.getEmployee(userId)
                 ?: return@withContext ProxyRefValidationResult.Invalid("Employee not found in cached roster.")
             if (!emp.hasPhoto || emp.embedding == null || emp.photoHash.isNullOrBlank() || emp.photoPath.isNullOrBlank()) {
-                return@withContext ProxyRefValidationResult.Invalid("No registered photo, ask them to enroll")
+                return@withContext ProxyRefValidationResult.Invalid("Profile photo not available offline. Connect to internet to sync and try again.")
+            }
+            if (emp.embeddingModelVersion != faceVerifier.modelVersion || emp.embedding.size != FaceVerifier.EMBEDDING_DIM * 4) {
+                return@withContext ProxyRefValidationResult.Invalid("Face model updated. Connect to internet to refresh roster.")
             }
             val photoFile = File(emp.photoPath)
             if (!photoFile.exists()) {

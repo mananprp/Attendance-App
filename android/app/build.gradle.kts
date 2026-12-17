@@ -34,8 +34,8 @@ android {
         applicationId = "com.company.attendance"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.3.0"
+        versionCode = 9
+        versionName = "1.4.1"
 
         buildConfigField("String", "SERVER_BASE_URL", "\"${serverBaseUrl}\"")
 
@@ -63,6 +63,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -156,8 +157,8 @@ dependencies {
     implementation(libs.play.services.location)
     implementation(libs.osmdroid.android)
 
-    // ONNX Runtime
-    implementation(libs.onnxruntime.android)
+    // OpenCV (YuNet + SFace)
+    implementation(libs.opencv)
 
     // Security & Preferences
     implementation(libs.androidx.security.crypto)
