@@ -329,7 +329,7 @@ export const PunchesView: React.FC<PunchesViewProps> = ({ sites, session }) => {
               <option value="">All Locations & Sites</option>
               {sites.map((s) => (
                 <option key={s.office_id} value={s.office_id}>
-                  🏢 Office: {s.name} ({s.office_id})
+                  🏢 Office: {s.name}
                 </option>
               ))}
               <option value="NEW_LOCATION">📍 New Location / Field Visit</option>
@@ -393,7 +393,7 @@ export const PunchesView: React.FC<PunchesViewProps> = ({ sites, session }) => {
                       <td>
                         <div style={{ fontWeight: 700 }}>{item.user_name}</div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          {item.user_id} &bull; {item.site_code}
+                          {item.user_id}
                         </div>
                       </td>
 

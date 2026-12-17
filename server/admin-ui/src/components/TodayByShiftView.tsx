@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api';
 import { AdminSite, AuthSession, TodayByShiftSite, hasPermission } from '../types';
 import { AlertTriangle, Clock, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
+import { SearchableSiteSelect } from './SearchableSiteSelect';
 
 function getTodayKolkata(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -76,16 +77,15 @@ export const TodayByShiftView: React.FC<{ sites: AdminSite[]; session: AuthSessi
             <label className="filter-label">Shift Date</label>
             <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
-          <div className="filter-group" style={{ minWidth: 220 }}>
+          <div className="filter-group" style={{ minWidth: 240 }}>
             <label className="filter-label">Site</label>
-            <select className="input" value={selectedSite} onChange={(e) => setSelectedSite(e.target.value)}>
-              <option value="">All Accessible Sites</option>
-              {sites.map((s) => (
-                <option key={s.office_id} value={s.office_id}>
-                  {s.name} ({s.office_id})
-                </option>
-              ))}
-            </select>
+            <SearchableSiteSelect
+              sites={sites}
+              value={selectedSite}
+              onChange={setSelectedSite}
+              allLabel="All Accessible Sites"
+              minWidth={240}
+            />
           </div>
         </div>
         <button type="button" onClick={loadData} className="btn btn-secondary">
@@ -107,7 +107,7 @@ export const TodayByShiftView: React.FC<{ sites: AdminSite[]; session: AuthSessi
           <div key={site.site_code} className="card">
             <div className="card-header">
               <div>
-                <h2 className="card-title">{site.site_name} ({site.site_code})</h2>
+                <h2 className="card-title">{site.site_name}</h2>
                 <p className="card-subtitle">Shift-grouped attendance and rejected punches for {date}</p>
               </div>
             </div>

@@ -1043,7 +1043,6 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{punch.user_name}</div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                             {punch.user_id}
-                            {audit?.user_site_code ? ` • ${audit.user_site_code}` : ''}
                           </div>
                         </div>
                       </div>
@@ -1343,7 +1342,6 @@ export const AuditView: React.FC<AuditViewProps> = ({ sites = [] }) => {
                 </div>
                 {isAuditPunch(selectedPunch) && (
                   <>
-                    <div><strong>Site Code:</strong> {selectedPunch.user_site_code ?? '—'}</div>
                     <div><strong>Site Threshold:</strong> {selectedPunch.site_match_threshold.toFixed(4)}</div>
                     <div>
                       <strong>Margin:</strong>{' '}

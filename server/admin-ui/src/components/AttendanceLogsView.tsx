@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { AttendanceDayDrawer } from './AttendanceDayDrawer';
 import { Download, RefreshCw, Search, UserCheck } from 'lucide-react';
+import { SearchableSiteSelect } from './SearchableSiteSelect';
 
 interface AttendanceLogsViewProps {
   sites: AdminSite[];
@@ -211,18 +212,13 @@ export const AttendanceLogsView: React.FC<AttendanceLogsViewProps> = ({ sites, s
               </>
             )}
 
-            <select
-              className="select"
+            <SearchableSiteSelect
+              sites={sites}
               value={selectedSite}
-              onChange={(e) => setSelectedSite(e.target.value)}
-            >
-              <option value="">All Accessible Sites</option>
-              {sites.map((s) => (
-                <option key={s.office_id} value={s.office_id}>
-                  {s.name} ({s.office_id})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSite}
+              allLabel="All Accessible Sites"
+              minWidth={220}
+            />
 
             <div style={{ position: 'relative', minWidth: 210 }}>
               <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-secondary)' }} />
@@ -303,7 +299,7 @@ export const AttendanceLogsView: React.FC<AttendanceLogsViewProps> = ({ sites, s
                     <td>
                       <div style={{ fontWeight: 600 }}>{row.user_name}</div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        {row.user_id} • {row.site_code}
+                        {row.user_id}
                       </div>
                     </td>
                     <td>{row.date_local}</td>

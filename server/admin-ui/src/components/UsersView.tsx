@@ -463,7 +463,6 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <MapPin size={14} color="var(--primary)" />
                         <span style={{ fontWeight: 600 }}>{u.site_name}</span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>({u.site_code})</span>
                       </div>
                       {u.assigned_sites && u.assigned_sites.length > 1 && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 500, paddingLeft: 20 }}>
@@ -680,7 +679,6 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
                             }}
                           />
                           <span style={{ fontWeight: 600 }}>{s.name}</span>
-                          <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>({s.office_id})</span>
                         </label>
                       );
                     })}
@@ -749,7 +747,6 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
                           }}
                         />
                         <span style={{ fontWeight: 600 }}>{s.name}</span>
-                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>({s.office_id})</span>
                       </label>
                     );
                   })}
@@ -1224,9 +1221,6 @@ export const UsersView: React.FC<UsersViewProps> = ({ sites, currentUser: curren
                           />
                           <div>
                             <span style={{ fontWeight: 600 }}>{s.name}</span>
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: 6 }}>
-                              ({s.office_id})
-                            </span>
                           </div>
                         </label>
                       );

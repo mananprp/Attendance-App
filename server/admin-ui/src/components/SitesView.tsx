@@ -175,7 +175,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
         timezone: 'Asia/Kolkata',
         match_threshold: Number(thresholdVal.toFixed(4)),
         required_manpower: newRequiredManpower.trim() ? parseInt(newRequiredManpower, 10) : undefined,
-        supervisor_ids: [newSupervisor1, newSupervisor2].filter(Boolean),
       });
       setShowCreateModal(false);
       setNewName('');
@@ -259,7 +258,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
 
     if (isCurrentlyActive) {
       const confirmDeactivate = window.confirm(
-        `Are you sure you want to deactivate '${site.name}' (${site.office_id})?\nEmployees will not be able to punch at this location while deactivated.`,
+        `Are you sure you want to deactivate '${site.name}'?\nEmployees will not be able to punch at this location while deactivated.`,
       );
       if (!confirmDeactivate) return;
 
@@ -351,7 +350,7 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none' }} />
             <input
               type="text"
-              placeholder="Search by site name or code..."
+              placeholder="Search by site name..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="input"
@@ -513,20 +512,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                   />
                 </div>
 
-                <div className="filter-group">
-                  <label className="filter-label">Site Code (Auto-generated)</label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={newName.trim() ? generateSiteCodePreview(newName) : 'SITE_...'}
-                    disabled
-                    style={{ background: '#f8fafc', color: 'var(--text-secondary)', fontFamily: 'monospace' }}
-                  />
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Site code is permanent and generated automatically from the site name.
-                  </span>
-                </div>
-
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
                   <button
                     type="button"
@@ -604,43 +589,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
                     min={0}
                   />
                 </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="filter-group">
-                    <label className="filter-label">Supervisor 1 (Optional)</label>
-                    <select
-                      className="input"
-                      value={newSupervisor1}
-                      onChange={(e) => setNewSupervisor1(e.target.value)}
-                    >
-                      <option value="">— None —</option>
-                      {supervisorCandidates
-                        .filter((u) => u.user_id !== newSupervisor2)
-                        .map((u) => (
-                          <option key={u.user_id} value={u.user_id}>
-                            {u.name} ({u.user_id}) · {u.role}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <div className="filter-group">
-                    <label className="filter-label">Supervisor 2 (Optional)</label>
-                    <select
-                      className="input"
-                      value={newSupervisor2}
-                      onChange={(e) => setNewSupervisor2(e.target.value)}
-                    >
-                      <option value="">— None —</option>
-                      {supervisorCandidates
-                        .filter((u) => u.user_id !== newSupervisor1)
-                        .map((u) => (
-                          <option key={u.user_id} value={u.user_id}>
-                            {u.name} ({u.user_id}) · {u.role}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                </div>
               </div>
 
               <div className="modal-footer">
@@ -671,9 +619,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             <div className="modal-header">
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Edit Office Site</h3>
-                <span style={{ fontSize: '0.78rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-                  Code: {editingSite.office_id}{canRenameSiteCode ? '' : ' (Locked)'}
-                </span>
               </div>
               <button
                 onClick={() => setEditingSite(null)}
@@ -684,19 +629,6 @@ export const SitesView: React.FC<SitesViewProps> = ({ sites, onRefreshSites }) =
             </div>
             <form onSubmit={handleSaveEdit}>
               <div className="modal-body">
-                {canRenameSiteCode && (
-                  <div className="filter-group">
-                    <label className="filter-label">Site Code</label>
-                    <input
-                      type="text"
-                      className="input"
-                      value={editOfficeId}
-                      onChange={(e) => setEditOfficeId(e.target.value.toUpperCase())}
-                      required
-                      style={{ fontFamily: 'monospace' }}
-                    />
-                  </div>
-                )}
                 <div className="filter-group">
                   <label className="filter-label">Site Name</label>
                   <input

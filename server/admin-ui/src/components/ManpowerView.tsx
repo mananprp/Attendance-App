@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api';
 import { ManpowerHistoryRow, ManpowerPageResponse } from '../types';
 import { Users, Calendar, History, Save, AlertTriangle, CheckCircle, Lock, Plus, Minus, X } from 'lucide-react';
+import { SearchableSiteSelect } from './SearchableSiteSelect';
 
 function getTodayKolkata(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -232,20 +233,15 @@ export const ManpowerView: React.FC = () => {
             borderBottom: '1px solid var(--border)',
           }}
         >
-          <div className="filter-group" style={{ minWidth: 240 }}>
+          <div className="filter-group" style={{ minWidth: 280 }}>
             <label className="filter-label">Office Site</label>
-            <select
-              className="input"
+            <SearchableSiteSelect
+              sites={sites}
               value={selectedSite}
-              onChange={(e) => setSelectedSite(e.target.value)}
-            >
-              {sites.length === 0 && <option value="">No accessible sites</option>}
-              {sites.map((s) => (
-                <option key={s.office_id} value={s.office_id}>
-                  {s.name} ({s.office_id})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSite}
+              placeholder={sites.length === 0 ? 'No accessible sites' : 'Select site...'}
+              minWidth={280}
+            />
           </div>
 
           <div className="filter-group">

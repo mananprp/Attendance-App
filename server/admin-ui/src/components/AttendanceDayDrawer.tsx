@@ -132,7 +132,7 @@ export const AttendanceDayDrawer: React.FC<AttendanceDayDrawerProps> = ({
               {record.user_name} ({record.user_id})
             </h3>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-              {record.date_local} • Site: {record.site_code} • Status: {record.status}
+              {record.date_local} • Status: {record.status}
             </div>
           </div>
           <button

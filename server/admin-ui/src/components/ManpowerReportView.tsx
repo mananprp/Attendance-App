@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { ManpowerTrendChart } from './ManpowerTrendChart';
 import { Download, RefreshCw, X } from 'lucide-react';
+import { SearchableSiteSelect } from './SearchableSiteSelect';
 
 interface ManpowerReportViewProps {
   sites: AdminSite[];
@@ -187,27 +188,18 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               Sites:
             </span>
-            <button
-              type="button"
-              onClick={() => setSelectedSiteCodes([])}
-              className={`btn btn-sm ${selectedSiteCodes.length === 0 ? 'btn-primary' : 'btn-secondary'}`}
-            >
-              All Sites (Global)
-            </button>
-            {sites.map((s) => (
-              <button
-                key={s.office_id}
-                type="button"
-                onClick={() => toggleSite(s.office_id)}
-                className={`btn btn-sm ${selectedSiteCodes.includes(s.office_id) ? 'btn-primary' : 'btn-secondary'}`}
-              >
-                {s.name}
-              </button>
-            ))}
+            <SearchableSiteSelect
+              sites={sites}
+              multiple
+              selectedValues={selectedSiteCodes}
+              onChangeMultiple={setSelectedSiteCodes}
+              allLabel="All Sites (Global)"
+              minWidth={280}
+            />
           </div>
         </div>
       </div>
@@ -299,9 +291,6 @@ export const ManpowerReportView: React.FC<ManpowerReportViewProps> = ({ sites })
                     >
                       <td>
                         <div style={{ fontWeight: 700 }}>{row.site_name}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                          {row.site_code}
-                        </div>
                       </td>
                       <td>
                         <div style={{ fontWeight: 700 }}>{row.shift_name}</div>

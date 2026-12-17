@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api';
 import { AdminSite, ShortageReportRow } from '../types';
 import { Download, AlertTriangle, RefreshCw } from 'lucide-react';
+import { SearchableSiteSelect } from './SearchableSiteSelect';
 
 function getTodayKolkata(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -72,18 +73,13 @@ export const ShortageReportView: React.FC<{ sites: AdminSite[] }> = ({ sites }) 
             </div>
             <div className="filter-group" style={{ minWidth: 220 }}>
               <label className="filter-label">Site</label>
-              <select
-                className="input"
+              <SearchableSiteSelect
+                sites={sites}
                 value={selectedSite}
-                onChange={(e) => setSelectedSite(e.target.value)}
-              >
-                <option value="">All Accessible Sites</option>
-                {sites.map((s) => (
-                  <option key={s.office_id} value={s.office_id}>
-                    {s.name} ({s.office_id})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedSite}
+                allLabel="All Accessible Sites"
+                minWidth={220}
+              />
             </div>
           </div>
 
@@ -118,7 +114,6 @@ export const ShortageReportView: React.FC<{ sites: AdminSite[] }> = ({ sites }) 
             <thead>
               <tr>
                 <th>Site Name</th>
-                <th>Site Code</th>
                 <th>Shift</th>
                 <th>Required</th>
                 <th>Marked</th>
@@ -129,14 +124,14 @@ export const ShortageReportView: React.FC<{ sites: AdminSite[] }> = ({ sites }) 
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 24 }}>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 24 }}>
                     Loading shortage report...
                   </td>
                 </tr>
               )}
               {!loading && rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 24, color: 'var(--text-secondary)' }}>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 24, color: 'var(--text-secondary)' }}>
                     No shift-configured sites found for this selection.
                   </td>
                 </tr>
@@ -147,7 +142,6 @@ export const ShortageReportView: React.FC<{ sites: AdminSite[] }> = ({ sites }) 
                   return (
                     <tr key={`${r.site_code}-${r.shift_id}`}>
                       <td style={{ fontWeight: 600 }}>{r.site_name}</td>
-                      <td style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{r.site_code}</td>
                       <td>
                         <strong>{r.shift_name}</strong>{' '}
                         <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
